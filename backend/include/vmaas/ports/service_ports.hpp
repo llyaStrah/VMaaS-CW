@@ -8,6 +8,9 @@ struct CreateVmRequest {
     std::string name;
     std::string image_provider_id;
     std::string flavor_name;
+    int vcpu{};
+    int memory_mb{};
+    int disk_gb{};
 };
 struct VmInfo { std::string provider_id, state, private_ip; };
 

@@ -1,0 +1,18 @@
+@startuml
+[*] --> PENDING : заказ принят
+PENDING --> PROVISIONING : опубликована команда
+PENDING --> CANCELLED : отмена / истек срок
+PROVISIONING --> READY : провайдер создал VM
+PROVISIONING --> FAILED : окончательная ошибка
+FAILED --> PROVISIONING : разрешенный повтор
+READY --> STOPPING : остановить
+STOPPING --> STOPPED : подтверждено провайдером
+STOPPED --> STARTING : запустить
+STARTING --> READY : подтверждено провайдером
+READY --> DELETING : удалить
+STOPPED --> DELETING : удалить
+DELETING --> DELETED : удаление подтверждено
+DELETING --> FAILED : окончательная ошибка
+CANCELLED --> [*]
+DELETED --> [*]
+@enduml

@@ -1,0 +1,770 @@
+openapi: 3.0.3
+info:
+  title: VMaaS API
+  version: 1.0.0
+  description: |
+    REST-контракт подсистемы заказа и управления виртуальными машинами (VMaaS).
+    База: `/api/v1`. Все защищённые операции требуют `Authorization: Bearer <JWT>`
+    и дополнительно проверяют членство пользователя в проекте.
+
+    Идентификатор VM в маршрутах `/vms/{id}` — это UUID заказа: одна VM создаётся
+    на один заказ, поэтому заказ служит внешним идентификатором ресурса.
+servers:
+  - url: http://localhost:8080
+    description: локальный демонстрационный стенд Docker Compose
+
+tags:
+  - name: Auth
+  - name: Catalog
+  - name: Projects
+  - name: Orders
+  - name: VMs
+  - name: Admin
+  - name: System
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация учётной записи с ролью USER
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, displayName]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 8, maxLength: 128 }
+                displayName: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '201':
+          description: Сессия создана, личный проект и квоты выделены
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Email уже зарегистрирован
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход и выдача JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Сессия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Ротация refresh-токена
+      description: Переданный refresh-токен отзывается и выдаётся новая пара токенов.
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Новая пара токенов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Отзыв refresh-сессии
+      responses:
+        '204': { description: Сессия отозвана }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Текущий пользователь и его роли
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: Проекты, доступные пользователю
+      description: Пользователь видит свои проекты; ADMIN и OPERATOR видят все активные проекты с ролью `STAFF`.
+      responses:
+        '200':
+          description: Список проектов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Project' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /projects/{id}/quotas:
+    get:
+      tags: [Projects]
+      summary: Квоты проекта и фактическое потребление
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Лимиты и использование
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId: { type: integer, format: int64 }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Quota' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /catalog/images:
+    get:
+      tags: [Catalog]
+      summary: Активные локальные образы (qcow2)
+      responses:
+        '200':
+          description: Каталог образов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Image' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /catalog/flavors:
+    get:
+      tags: [Catalog]
+      summary: Активные конфигурации VM
+      responses:
+        '200':
+          description: Каталог конфигураций
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Flavor' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Заказы во всех доступных проектах
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/StateFilter'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Страница заказов со сводкой по состояниям
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /projects/{id}/orders:
+    get:
+      tags: [Orders]
+      summary: Заказы проекта
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/StateFilter'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Страница заказов проекта
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Orders]
+      summary: Создать заказ VM
+      description: |
+        Проверяет членство, активность образа и конфигурации, квоты и идемпотентность.
+        Заказ и резервирование ресурсов создаются в одной транзакции, команда
+        `vm.provision.requested` попадает в outbox и публикуется relay-процессом.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageId, flavorId, vmName]
+              properties:
+                imageId: { type: integer, format: int64 }
+                flavorId: { type: integer, format: int64 }
+                vmName: { type: string, minLength: 1, maxLength: 63 }
+      responses:
+        '202':
+          description: Заказ принят в асинхронную обработку
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderAccepted' }
+        '200':
+          description: Повтор с тем же ключом идемпотентности
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OrderAccepted'
+                  - type: object
+                    properties:
+                      idempotentReplay: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Роль в проекте не позволяет заказывать (VIEWER)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Квота превышена или каталог недоступен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Карточка заказа
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Параметры, состояние и результат развертывания
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /orders/{id}/events:
+    get:
+      tags: [Orders]
+      summary: История переходов заказа
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: История состояний
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /orders/{id}/retry:
+    post:
+      tags: [Orders]
+      summary: Повторить неуспешный заказ
+      description: Доступно владельцу проекта с правом управления; создаётся новый заказ, исходный остаётся в истории.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '202':
+          description: Повторный заказ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderAccepted' }
+        '409':
+          description: Заказ не в состоянии FAILED или недоступен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Квота не позволяет повторить заказ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /vms:
+    get:
+      tags: [VMs]
+      summary: Виртуальные машины доступных проектов
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: state
+          in: query
+          description: Состояние VM (ACTIVE, STOPPED, ERROR)
+          schema: { type: string }
+      responses:
+        '200':
+          description: Страница VM
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/VirtualMachine' }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  total: { type: integer, format: int64 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /vms/{id}:
+    get:
+      tags: [VMs]
+      summary: Карточка VM
+      parameters:
+        - $ref: '#/components/parameters/VmId'
+      responses:
+        '200':
+          description: VM
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VirtualMachine' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /vms/{id}/actions:
+    post:
+      tags: [VMs]
+      summary: Запуск, остановка, перезагрузка или удаление VM
+      parameters:
+        - $ref: '#/components/parameters/VmId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [start, stop, reboot, delete]
+      responses:
+        '202':
+          description: Команда принята и передана в Kafka
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orderId: { type: string, format: uuid }
+                  action: { type: string }
+                  state: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Действие недопустимо в текущем состоянии
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /vms/{id}/metrics:
+    get:
+      tags: [VMs]
+      summary: Временные ряды метрик VM
+      parameters:
+        - $ref: '#/components/parameters/VmId'
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Метрики за диапазон (по умолчанию последний час)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/MetricSample' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/audit:
+    get:
+      tags: [Admin]
+      summary: Журнал аудита
+      description: Требует роль ADMIN или OPERATOR.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: objectType
+          in: query
+          schema: { type: string }
+        - name: correlationId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Записи аудита
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  total: { type: integer, format: int64 }
+        '403':
+          description: Недостаточно прав
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /runtime:
+    get:
+      tags: [System]
+      summary: Режим интеграций (mock или реальный провайдер)
+      responses:
+        '200':
+          description: Активные адаптеры
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  computeProvider: { type: string, enum: [mock, libvirt] }
+                  metricsProvider: { type: string }
+                  apiVersion: { type: string }
+
+  /health/live:
+    get:
+      tags: [System]
+      summary: Проверка живости процесса
+      security: []
+      responses:
+        '200': { description: Процесс работает }
+
+  /health/ready:
+    get:
+      tags: [System]
+      summary: Готовность с проверкой зависимостей
+      security: []
+      responses:
+        '200': { description: Все зависимости доступны }
+        '503': { description: Зависимость недоступна }
+
+  /metrics:
+    get:
+      tags: [System]
+      summary: Prometheus scrape endpoint
+      security: []
+      responses:
+        '200':
+          description: Метрики в формате Prometheus exposition
+          content:
+            text/plain:
+              schema: { type: string }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    OrderId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    VmId:
+      name: id
+      in: path
+      required: true
+      description: UUID заказа, идентифицирующий VM
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    StateFilter:
+      name: state
+      in: query
+      schema:
+        type: string
+        enum: [PENDING, PROVISIONING, READY, FAILED, DELETING, DELETED, CANCELLED, STARTING, STOPPING, STOPPED]
+    Sort:
+      name: sort
+      in: query
+      description: Поле и направление, например `createdAt,desc`
+      schema: { type: string, default: 'createdAt,desc' }
+    From:
+      name: from
+      in: query
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      schema: { type: string, format: date-time }
+
+  responses:
+    BadRequest:
+      description: Некорректный запрос
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Требуется аутентификация
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Объект не найден или недоступен
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        correlationId: { type: string }
+        details: { type: object, nullable: true }
+
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        roles:
+          type: array
+          items: { type: string, enum: [USER, ADMIN, OPERATOR] }
+
+    Session:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer }
+        user: { $ref: '#/components/schemas/User' }
+
+    Project:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        role: { type: string, enum: [OWNER, MEMBER, VIEWER, STAFF] }
+
+    Quota:
+      type: object
+      properties:
+        resource: { type: string, enum: [VCPU, MEMORY_MB, DISK_GB, INSTANCE] }
+        limit: { type: integer, format: int64 }
+        used: { type: integer, format: int64 }
+        available: { type: integer, format: int64 }
+
+    Image:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        providerImageId: { type: string, description: Имя локального qcow2-файла }
+        name: { type: string }
+        osFamily: { type: string }
+        version: { type: string }
+
+    Flavor:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        vcpu: { type: integer }
+        memoryMb: { type: integer }
+        diskGb: { type: integer }
+
+    OrderSummary:
+      type: object
+      properties:
+        orderId: { type: string, format: uuid }
+        vmName: { type: string }
+        state: { type: string }
+        createdAt: { type: string, format: date-time }
+        flavor: { type: string }
+        image: { type: string }
+        correlationId: { type: string, format: uuid }
+        projectId: { type: integer, format: int64 }
+        projectName: { type: string }
+
+    OrderPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrderSummary' }
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer, format: int64 }
+        summary:
+          type: object
+          properties:
+            byState:
+              type: object
+              additionalProperties: { type: integer, format: int64 }
+
+    OrderAccepted:
+      type: object
+      properties:
+        orderId: { type: string, format: uuid }
+        correlationId: { type: string, format: uuid }
+        state: { type: string }
+        statusUrl: { type: string }
+        retryOf: { type: string, format: uuid }
+
+    OrderDetail:
+      type: object
+      properties:
+        orderId: { type: string, format: uuid }
+        state: { type: string }
+        vmName: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        flavor:
+          type: object
+          properties:
+            name: { type: string }
+            vcpu: { type: integer }
+            memoryMb: { type: integer }
+            diskGb: { type: integer }
+        image: { type: string }
+        providerVmId: { type: string }
+        privateIp: { type: string }
+        projectId: { type: integer, format: int64 }
+        projectName: { type: string }
+        correlationId: { type: string, format: uuid }
+        failureCode: { type: string }
+
+    OrderEvent:
+      type: object
+      properties:
+        fromState: { type: string }
+        toState: { type: string }
+        eventType: { type: string }
+        details: { type: object }
+        occurredAt: { type: string, format: date-time }
+
+    VirtualMachine:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        orderId: { type: string, format: uuid }
+        name: { type: string }
+        state: { type: string, enum: [BUILD, ACTIVE, STOPPED, ERROR, DELETING, DELETED] }
+        orderState: { type: string }
+        privateIp: { type: string }
+        providerVmId: { type: string }
+        createdAt: { type: string, format: date-time }
+        projectId: { type: integer, format: int64 }
+        projectName: { type: string }
+
+    MetricSample:
+      type: object
+      properties:
+        metricName: { type: string }
+        value: { type: number, format: double }
+        unit: { type: string }
+        observedAt: { type: string, format: date-time }
+
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        action: { type: string }
+        objectType: { type: string }
+        objectId: { type: string }
+        correlationId: { type: string }
+        occurredAt: { type: string, format: date-time }
+        details: { type: object }
+        actor: { type: string }
+        projectName: { type: string }
+
+security:
+  - bearerAuth: []

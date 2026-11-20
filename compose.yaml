@@ -1,3 +1,23 @@
+name: vmaas
+
+x-app: &app
+  image: vmaas-app:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+  environment: &app-environment
+    DATABASE_URL: postgresql://vmaas:vmaas_dev_password@postgres:5432/vmaas
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}
+    COMPUTE_PROVIDER: ${COMPUTE_PROVIDER:-mock}
+    METRICS_SOURCE: ${METRICS_SOURCE:-auto}
+    PROMETHEUS_URL: http://prometheus:9090
+    CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    PROVISIONING_TIMEOUT_SECONDS: ${PROVISIONING_TIMEOUT_SECONDS:-180}
+    PROVISIONING_MAX_ATTEMPTS: ${PROVISIONING_MAX_ATTEMPTS:-3}
+    METRICS_INTERVAL_SECONDS: ${METRICS_INTERVAL_SECONDS:-30}
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:15-alpine
@@ -10,7 +30,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/migrations/V001__initial_schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
-      - ./docker/postgres-init/002-seed.sql:/docker-entrypoint-initdb.d/002-seed.sql:ro
+      - ./db/migrations/V002__order_lifecycle_states.sql:/docker-entrypoint-initdb.d/002-lifecycle.sql:ro
+      - ./docker/postgres-init/002-seed.sql:/docker-entrypoint-initdb.d/003-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vmaas -d vmaas"]
       interval: 5s
@@ -35,54 +56,74 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 3
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 20
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app
     environment:
-      DATABASE_URL: postgresql://vmaas:vmaas_dev_password@postgres:5432/vmaas
-      COMPUTE_PROVIDER: ${COMPUTE_PROVIDER:-mock}
+      <<: *app-environment
       PORT: 8080
+      API_THREADS: 4
+      DB_POOL_SIZE: 8
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
     ports:
       - "8080:8080"
       - "3000:8080"
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app
     entrypoint: ["/usr/local/bin/vmaas-worker"]
-    environment:
-      DATABASE_URL: postgresql://vmaas:vmaas_dev_password@postgres:5432/vmaas
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      COMPUTE_PROVIDER: ${COMPUTE_PROVIDER:-mock}
-      PROVISIONING_TIMEOUT_SECONDS: ${PROVISIONING_TIMEOUT_SECONDS:-180}
-      OPENSTACK_AUTH_URL: ${OPENSTACK_AUTH_URL:-}
-      OPENSTACK_USERNAME: ${OPENSTACK_USERNAME:-}
-      OPENSTACK_PASSWORD: ${OPENSTACK_PASSWORD:-}
-      OPENSTACK_USER_DOMAIN: ${OPENSTACK_USER_DOMAIN:-Default}
-      OPENSTACK_PROJECT_NAME: ${OPENSTACK_PROJECT_NAME:-}
-      OPENSTACK_PROJECT_ID: ${OPENSTACK_PROJECT_ID:-}
-      OPENSTACK_PROJECT_DOMAIN: ${OPENSTACK_PROJECT_DOMAIN:-Default}
-      OPENSTACK_REGION: ${OPENSTACK_REGION:-RegionOne}
-      OPENSTACK_INTERFACE: ${OPENSTACK_INTERFACE:-public}
-      OPENSTACK_NETWORK_ID: ${OPENSTACK_NETWORK_ID:-}
-      OPENSTACK_IMAGE_ID: ${OPENSTACK_IMAGE_ID:-}
-      OPENSTACK_KEY_NAME: ${OPENSTACK_KEY_NAME:-}
-      OPENSTACK_FLAVOR_ID_SMALL: ${OPENSTACK_FLAVOR_ID_SMALL:-}
-      OPENSTACK_FLAVOR_ID_MEDIUM: ${OPENSTACK_FLAVOR_ID_MEDIUM:-}
-      OPENSTACK_FLAVOR_ID_LARGE: ${OPENSTACK_FLAVOR_ID_LARGE:-}
-      OPENSTACK_FLAVOR_ID_COMPUTE: ${OPENSTACK_FLAVOR_ID_COMPUTE:-}
-      OPENSTACK_FLAVOR_ID_MEMORY: ${OPENSTACK_FLAVOR_ID_MEMORY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ${LIBVIRT_BASE_IMAGES_PATH:-./images}:/var/lib/libvirt/images/base:ro
+      - ${LIBVIRT_VM_DISKS_PATH:-./libvirt-disks}:/var/lib/libvirt/images/vmaas
+      - ${LIBVIRT_SSH_PATH:-./secrets/libvirt-ssh}:/root/.ssh:ro
+
+  metrics:
+    <<: *app
+    entrypoint: ["/usr/local/bin/vmaas-metrics"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  outbox:
+    <<: *app
+    entrypoint: ["/usr/local/bin/vmaas-outbox"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,3 +132,4 @@ services:
 
 volumes:
   postgres_data:
+  prometheus_data:

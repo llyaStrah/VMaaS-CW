@@ -1,0 +1,10 @@
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_state_check;
+ALTER TABLE orders ADD CONSTRAINT orders_state_check CHECK (
+    state IN ('PENDING','PROVISIONING','READY','FAILED','DELETING','DELETED','CANCELLED','STARTING','STOPPING','STOPPED')
+);
+
+CREATE TABLE IF NOT EXISTS consumed_events (
+    event_id     UUID PRIMARY KEY,
+    event_type   VARCHAR(80) NOT NULL,
+    consumed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

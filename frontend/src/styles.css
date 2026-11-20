@@ -743,6 +743,29 @@ dialog {
         font-size: 11px
     }
 
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 18px
+}
+
+.dialog-actions .button { padding: 8px 10px }
+
+.danger { background: #fff0f0; border-color: #f0caca; color: #b34b4b }
+
+.detail-section { border-top: 1px solid #edf0f4; padding-top: 14px; margin-top: 14px }
+
+.detail-section h3 { font: 700 11px Manrope,sans-serif; margin: 0 0 8px; color: #39445c }
+
+.activity-list { list-style: none; margin: 0; padding: 0 }
+
+.activity-list li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f1f2f5; font-size: 9px; color: #657087 }
+
+.activity-list li:last-child { border-bottom: 0 }
+
+.activity-list small { color: #a0a7b4; font-size: 8px; text-align: right }
+
 .toast {
     position: fixed;
     right: 22px;

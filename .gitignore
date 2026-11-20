@@ -1,15 +1,20 @@
-# Markdown documentation
-*.md
-
-# Documentation directories
-docs/
-
 # Local deployment settings can contain provider credentials
 .env
 .env.*
 !.env.example
+/secrets/
+/images/*.qcow2
+/libvirt-disks/*.qcow2
 
 # Local build and IDE output
 /build/
 /out/
 /.vs/
+
+# Frontend tooling and build output
+/frontend/node_modules/
+/frontend/dist/
+
+# OS metadata
+.DS_Store
+Thumbs.db

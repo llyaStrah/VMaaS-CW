@@ -6,7 +6,7 @@ INSERT INTO user_roles (user_id,role_id) VALUES (1,1) ON CONFLICT DO NOTHING;
 INSERT INTO projects (id,name,status,created_by) OVERRIDING SYSTEM VALUE VALUES (1,'Demo project','ACTIVE',1) ON CONFLICT (id) DO NOTHING;
 INSERT INTO project_members (project_id,user_id,role_code) VALUES (1,1,'OWNER') ON CONFLICT DO NOTHING;
 INSERT INTO quotas (project_id,resource,limit_value) VALUES (1,'VCPU',16),(1,'MEMORY_MB',32768),(1,'DISK_GB',500),(1,'INSTANCE',10) ON CONFLICT (project_id,resource) DO NOTHING;
-INSERT INTO images (id,provider_image_id,name,os_family,version) OVERRIDING SYSTEM VALUE VALUES (1,'demo-ubuntu-2204','Ubuntu 22.04','Ubuntu','22.04') ON CONFLICT (id) DO NOTHING;
+INSERT INTO images (id,provider_image_id,name,os_family,version) OVERRIDING SYSTEM VALUE VALUES (1,'demo-ubuntu-2204.qcow2','Ubuntu 22.04','Ubuntu','22.04') ON CONFLICT (id) DO NOTHING;
 INSERT INTO flavors (id,name,vcpu,memory_mb,disk_gb) OVERRIDING SYSTEM VALUE VALUES
  (1,'small',2,4096,40),
  (2,'medium',4,8192,80),
