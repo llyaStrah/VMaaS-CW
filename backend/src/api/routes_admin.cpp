@@ -1,8 +1,35 @@
 #include "api_common.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <regex>
 
 namespace vmaas::api {
+
+namespace {
+
+// Validated before the value reaches the database: an unparsable filter used to
+// surface as a 500 from the PostgreSQL cast instead of a documented 400.
+bool looks_like_uuid(const std::string& value) {
+    if (value.size() != 36) return false;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') return false;
+        } else if (!std::isxdigit(static_cast<unsigned char>(c))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool looks_like_timestamp(const std::string& value) {
+    static const std::regex pattern(
+        R"(^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$)");
+    return std::regex_match(value, pattern);
+}
+
+} // namespace
 
 void register_admin_routes(Runtime& runtime) {
     using namespace drogon;
@@ -36,6 +63,18 @@ void register_admin_routes(Runtime& runtime) {
             const std::string correlation_filter = query_param(request, "correlationId");
             const std::string from = query_param(request, "from");
             const std::string to = query_param(request, "to");
+
+            if (!correlation_filter.empty() && !looks_like_uuid(correlation_filter)) {
+                callback(error_response(400, "VALIDATION_ERROR", "correlationId must be a UUID",
+                                        correlation));
+                return;
+            }
+            if ((!from.empty() && !looks_like_timestamp(from)) ||
+                (!to.empty() && !looks_like_timestamp(to))) {
+                callback(error_response(400, "VALIDATION_ERROR", "from and to must be ISO-8601 timestamps",
+                                        correlation));
+                return;
+            }
 
             const std::vector<std::optional<std::string>> params = {
                 action.empty() ? std::optional<std::string>() : std::optional<std::string>(action),
