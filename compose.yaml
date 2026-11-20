@@ -31,7 +31,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./db/migrations/V001__initial_schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
       - ./db/migrations/V002__order_lifecycle_states.sql:/docker-entrypoint-initdb.d/002-lifecycle.sql:ro
-      - ./docker/postgres-init/002-seed.sql:/docker-entrypoint-initdb.d/003-seed.sql:ro
+      - ./db/migrations/V003__admin_management.sql:/docker-entrypoint-initdb.d/003-admin.sql:ro
+      - ./docker/postgres-init/002-seed.sql:/docker-entrypoint-initdb.d/004-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vmaas -d vmaas"]
       interval: 5s

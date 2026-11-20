@@ -192,4 +192,8 @@ PathHandler guarded_path(Runtime& runtime, PathHandler handler) {
     return wrap_guarded<std::string>(runtime, std::move(handler));
 }
 
+PathHandler2 guarded_path2(Runtime& runtime, PathHandler2 handler) {
+    return wrap_guarded<std::string, std::string>(runtime, std::move(handler));
+}
+
 } // namespace vmaas::api

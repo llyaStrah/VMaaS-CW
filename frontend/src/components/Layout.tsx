@@ -29,6 +29,7 @@ export function Layout() {
   }, []);
 
   const staff = user?.roles.some((role) => role === 'ADMIN' || role === 'OPERATOR') ?? false;
+  const admin = user?.roles.includes('ADMIN') ?? false;
   const initials = (user?.displayName ?? '?')
     .split(' ')
     .map((part) => part.charAt(0).toUpperCase())
@@ -64,6 +65,22 @@ export function Layout() {
             >
               <span>☰</span> Аудит
             </NavLink>
+          )}
+          {admin && (
+            <>
+              <NavLink
+                to="/admin/projects"
+                className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+              >
+                <span>◫</span> Проекты и роли
+              </NavLink>
+              <NavLink
+                to="/admin/catalog"
+                className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+              >
+                <span>▣</span> Каталог
+              </NavLink>
+            </>
           )}
         </nav>
         <div className="sidebar-bottom">

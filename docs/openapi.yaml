@@ -445,6 +445,424 @@ paths:
                     items: { $ref: '#/components/schemas/MetricSample' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/projects:
+    get:
+      tags: [Admin]
+      summary: Все проекты установки
+      description: Требует роль ADMIN или OPERATOR. Для управления доступны только ADMIN.
+      parameters:
+        - name: query
+          in: query
+          description: Подстрока названия проекта
+          schema: { type: string }
+      responses:
+        '200':
+          description: Проекты с владельцем и счётчиками
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminProject' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      summary: Создать проект
+      description: |
+        Требует роль ADMIN. Проект создаётся с квотами по умолчанию
+        (VCPU 16, MEMORY_MB 32768, DISK_GB 500, INSTANCE 10); переданные в `quotas`
+        значения их переопределяют. Если указан `ownerEmail`, существующая учётная
+        запись назначается OWNER.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                ownerEmail: { type: string, format: email, maxLength: 254 }
+                quotas:
+                  type: object
+                  description: 'Лимиты по ресурсам, например {"VCPU": 32}'
+                  additionalProperties: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+      responses:
+        '201':
+          description: Проект создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Указанный владелец не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Проект с таким названием уже существует
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/projects/{id}:
+    patch:
+      tags: [Admin]
+      summary: Переименовать проект или изменить его состояние
+      description: Требует роль ADMIN. `ARCHIVED` и `SUSPENDED` закрывают проект для новых заказов.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                status: { type: string, enum: [ACTIVE, SUSPENDED, ARCHIVED] }
+      responses:
+        '200':
+          description: Обновлённый проект
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProject' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Название уже занято
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/projects/{id}/members:
+    get:
+      tags: [Admin]
+      summary: Участники проекта и их роли
+      description: Требует роль ADMIN или OPERATOR.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Список участников
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId: { type: integer, format: int64 }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProjectMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/projects/{id}/members/{userId}:
+    put:
+      tags: [Admin]
+      summary: Добавить участника или изменить его роль
+      description: |
+        Требует роль ADMIN. Операция идемпотентна. Нельзя понизить или удалить
+        единственного OWNER проекта (409 `LAST_OWNER`).
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [OWNER, MEMBER, VIEWER] }
+      responses:
+        '200':
+          description: Участник сохранён
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId: { type: integer, format: int64 }
+                  userId: { type: string }
+                  email: { type: string, format: email }
+                  role: { type: string, enum: [OWNER, MEMBER, VIEWER] }
+                  changed: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Последний OWNER или отключённая учётная запись
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Admin]
+      summary: Удалить участника из проекта
+      description: Требует роль ADMIN. Последнего OWNER удалить нельзя.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204': { description: Участник удалён }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Нельзя удалить последнего OWNER
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/projects/{id}/quotas:
+    get:
+      tags: [Admin]
+      summary: Квоты проекта и потребление (админ)
+      description: Требует роль ADMIN или OPERATOR.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Лимиты и использование
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId: { type: integer, format: int64 }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Quota' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      summary: Изменить квоты проекта
+      description: |
+        Требует роль ADMIN. Принимает объект «ресурс → лимит» и обновляет только
+        переданные ресурсы. Лимит ниже фактического потребления отклоняется
+        (409 `QUOTA_BELOW_USAGE`).
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+              example: { VCPU: 32, MEMORY_MB: 65536, DISK_GB: 1000, INSTANCE: 20 }
+      responses:
+        '200':
+          description: Обновлённые квоты
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId: { type: integer, format: int64 }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Quota' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Лимит ниже текущего потребления
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Поиск учётных записей
+      description: Требует роль ADMIN. Используется формой назначения участников проекта.
+      parameters:
+        - name: query
+          in: query
+          description: Подстрока email или отображаемого имени
+          schema: { type: string }
+      responses:
+        '200':
+          description: До 50 учётных записей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/UserSummary' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/catalog/images:
+    get:
+      tags: [Admin]
+      summary: Каталог образов, включая скрытые
+      description: Требует роль ADMIN или OPERATOR.
+      responses:
+        '200':
+          description: Образы
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminImage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      summary: Добавить образ в каталог
+      description: Требует роль ADMIN. `providerImageId` — имя qcow2-файла без каталогов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageInput' }
+      responses:
+        '201':
+          description: Образ добавлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminImage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Образ с такой ссылкой уже существует
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/catalog/images/{id}:
+    patch:
+      tags: [Admin]
+      summary: Изменить образ или вернуть его в каталог
+      description: Требует роль ADMIN. `active=false` скрывает образ из формы заказа.
+      parameters:
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                osFamily: { type: string, minLength: 1, maxLength: 48 }
+                version: { type: string, minLength: 1, maxLength: 48 }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: Обновлённый образ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminImage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Admin]
+      summary: Снять образ с публикации
+      description: Требует роль ADMIN. Мягкое удаление — запись сохраняется для истории заказов.
+      parameters:
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '204': { description: Образ скрыт }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/catalog/flavors:
+    get:
+      tags: [Admin]
+      summary: Каталог конфигураций, включая скрытые
+      description: Требует роль ADMIN или OPERATOR.
+      responses:
+        '200':
+          description: Конфигурации
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminFlavor' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      summary: Добавить конфигурацию
+      description: Требует роль ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FlavorInput' }
+      responses:
+        '201':
+          description: Конфигурация добавлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminFlavor' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Конфигурация с таким названием уже существует
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/catalog/flavors/{id}:
+    patch:
+      tags: [Admin]
+      summary: Изменить конфигурацию или вернуть её в каталог
+      description: Требует роль ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/CatalogId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                vcpu: { type: integer, minimum: 1, maximum: 256 }
+                memoryMb: { type: integer, minimum: 128, maximum: 1048576 }
+                diskGb: { type: integer, minimum: 1, maximum: 65536 }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: Обновлённая конфигурация
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminFlavor' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Название уже занято
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Admin]
+      summary: Снять конфигурацию с публикации
+      description: Требует роль ADMIN. Мягкое удаление.
+      parameters:
+        - $ref: '#/components/parameters/CatalogId'
+      responses:
+        '204': { description: Конфигурация скрыта }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/audit:
     get:
       tags: [Admin]
@@ -542,6 +960,17 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: Идентификатор учётной записи
+      schema: { type: string }
+    CatalogId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
     OrderId:
       name: id
       in: path
@@ -589,6 +1018,11 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Требуется аутентификация
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Недостаточно прав
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -765,6 +1199,70 @@ components:
         details: { type: object }
         actor: { type: string }
         projectName: { type: string }
+
+    AdminProject:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, SUSPENDED, ARCHIVED] }
+        createdAt: { type: string, format: date-time }
+        members: { type: integer, format: int64 }
+        orders: { type: integer, format: int64 }
+        ownerEmail: { type: string, format: email }
+
+    ProjectMember:
+      type: object
+      properties:
+        userId: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        role: { type: string, enum: [OWNER, MEMBER, VIEWER] }
+        joinedAt: { type: string, format: date-time }
+
+    UserSummary:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+
+    AdminImage:
+      allOf:
+        - $ref: '#/components/schemas/Image'
+        - type: object
+          properties:
+            active: { type: boolean }
+
+    AdminFlavor:
+      allOf:
+        - $ref: '#/components/schemas/Flavor'
+        - type: object
+          properties:
+            active: { type: boolean }
+
+    ImageInput:
+      type: object
+      required: [providerImageId, name, osFamily, version]
+      properties:
+        providerImageId:
+          type: string
+          description: Имя qcow2-файла в LIBVIRT_IMAGE_DIR, без каталогов
+          maxLength: 128
+          example: ubuntu-2404.qcow2
+        name: { type: string, minLength: 1, maxLength: 120 }
+        osFamily: { type: string, minLength: 1, maxLength: 48 }
+        version: { type: string, minLength: 1, maxLength: 48 }
+
+    FlavorInput:
+      type: object
+      required: [name, vcpu, memoryMb, diskGb]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        vcpu: { type: integer, minimum: 1, maximum: 256 }
+        memoryMb: { type: integer, minimum: 128, maximum: 1048576 }
+        diskGb: { type: integer, minimum: 1, maximum: 65536 }
 
 security:
   - bearerAuth: []

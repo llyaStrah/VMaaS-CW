@@ -136,3 +136,36 @@ export interface Paged<T> {
   pageSize: number;
   total: number;
 }
+
+export interface AdminProject {
+  id: number;
+  name: string;
+  status: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  createdAt: string;
+  members: number;
+  orders: number;
+  ownerEmail: string;
+}
+
+export interface ProjectMember {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: 'OWNER' | 'MEMBER' | 'VIEWER';
+  joinedAt: string;
+}
+
+export interface UserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+  status: string;
+}
+
+export interface AdminImage extends Image {
+  active: boolean;
+}
+
+export interface AdminFlavor extends Flavor {
+  active: boolean;
+}

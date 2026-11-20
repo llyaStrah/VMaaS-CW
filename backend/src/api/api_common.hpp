@@ -19,6 +19,9 @@ using Handler = std::function<void(const drogon::HttpRequestPtr&,
 using PathHandler = std::function<void(const drogon::HttpRequestPtr&,
                                        std::function<void(const drogon::HttpResponsePtr&)>&&,
                                        std::string)>;
+using PathHandler2 = std::function<void(const drogon::HttpRequestPtr&,
+                                        std::function<void(const drogon::HttpResponsePtr&)>&&,
+                                        std::string, std::string)>;
 
 struct Runtime {
     config::ApiConfig config;
@@ -98,5 +101,6 @@ void register_system_routes(Runtime& runtime);
 // is the variant for routes with a `{1}` path parameter.
 Handler guarded(Runtime& runtime, Handler handler);
 PathHandler guarded_path(Runtime& runtime, PathHandler handler);
+PathHandler2 guarded_path2(Runtime& runtime, PathHandler2 handler);
 
 } // namespace vmaas::api

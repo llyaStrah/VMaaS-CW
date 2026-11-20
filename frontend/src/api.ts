@@ -1,4 +1,12 @@
-import type { Session } from './types';
+import type {
+  AdminFlavor,
+  AdminImage,
+  AdminProject,
+  ProjectMember,
+  Quota,
+  Session,
+  UserSummary,
+} from './types';
 
 const ACCESS_KEY = 'vmaas.accessToken';
 const REFRESH_KEY = 'vmaas.refreshToken';
@@ -122,4 +130,60 @@ export const api = {
     }),
   me: () => request<{ user: import('./types').User }>('/api/v1/auth/me'),
   runtime: () => request<{ computeProvider: string; metricsProvider: string }>('/api/v1/runtime'),
+};
+
+export interface ImageInput {
+  providerImageId: string;
+  name: string;
+  osFamily: string;
+  version: string;
+}
+
+export interface FlavorInput {
+  name: string;
+  vcpu: number;
+  memoryMb: number;
+  diskGb: number;
+}
+
+const query = (value: string) => (value ? `?query=${encodeURIComponent(value)}` : '');
+
+export const adminApi = {
+  projects: (search = '') =>
+    request<{ items: AdminProject[] }>(`/api/v1/admin/projects${query(search)}`),
+  createProject: (body: { name: string; ownerEmail?: string }) =>
+    request<AdminProject>('/api/v1/admin/projects', { method: 'POST', body }),
+  updateProject: (id: number, body: { name?: string; status?: string }) =>
+    request<AdminProject>(`/api/v1/admin/projects/${id}`, { method: 'PATCH', body }),
+  members: (id: number) =>
+    request<{ projectId: number; items: ProjectMember[] }>(`/api/v1/admin/projects/${id}/members`),
+  setMember: (projectId: number, userId: string, role: string) =>
+    request<{ userId: string; role: string; changed: boolean }>(
+      `/api/v1/admin/projects/${projectId}/members/${userId}`,
+      { method: 'PUT', body: { role } },
+    ),
+  removeMember: (projectId: number, userId: string) =>
+    request<void>(`/api/v1/admin/projects/${projectId}/members/${userId}`, { method: 'DELETE' }),
+  quotas: (id: number) =>
+    request<{ projectId: number; items: Quota[] }>(`/api/v1/admin/projects/${id}/quotas`),
+  updateQuotas: (id: number, limits: Record<string, number>) =>
+    request<{ projectId: number; items: Quota[] }>(`/api/v1/admin/projects/${id}/quotas`, {
+      method: 'PATCH',
+      body: limits,
+    }),
+  users: (search = '') => request<{ items: UserSummary[] }>(`/api/v1/admin/users${query(search)}`),
+  images: () => request<{ items: AdminImage[] }>('/api/v1/admin/catalog/images'),
+  createImage: (body: ImageInput) =>
+    request<AdminImage>('/api/v1/admin/catalog/images', { method: 'POST', body }),
+  updateImage: (id: number, body: Partial<ImageInput> & { active?: boolean }) =>
+    request<AdminImage>(`/api/v1/admin/catalog/images/${id}`, { method: 'PATCH', body }),
+  deleteImage: (id: number) =>
+    request<void>(`/api/v1/admin/catalog/images/${id}`, { method: 'DELETE' }),
+  flavors: () => request<{ items: AdminFlavor[] }>('/api/v1/admin/catalog/flavors'),
+  createFlavor: (body: FlavorInput) =>
+    request<AdminFlavor>('/api/v1/admin/catalog/flavors', { method: 'POST', body }),
+  updateFlavor: (id: number, body: Partial<FlavorInput> & { active?: boolean }) =>
+    request<AdminFlavor>(`/api/v1/admin/catalog/flavors/${id}`, { method: 'PATCH', body }),
+  deleteFlavor: (id: number) =>
+    request<void>(`/api/v1/admin/catalog/flavors/${id}`, { method: 'DELETE' }),
 };

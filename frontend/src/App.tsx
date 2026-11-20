@@ -1,6 +1,8 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
 import { Layout } from './components/Layout';
+import { AdminCatalog } from './pages/AdminCatalog';
+import { AdminProjects } from './pages/AdminProjects';
 import { Audit } from './pages/Audit';
 import { CreateOrder } from './pages/CreateOrder';
 import { Login } from './pages/Login';
@@ -32,6 +34,8 @@ function Shell() {
         <Route path="vms" element={<VirtualMachines />} />
         <Route path="vms/:id" element={<VmDetail />} />
         <Route path="quotas" element={<Quotas />} />
+        <Route path="admin/projects" element={<AdminProjects />} />
+        <Route path="admin/catalog" element={<AdminCatalog />} />
         <Route path="audit" element={<Audit />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

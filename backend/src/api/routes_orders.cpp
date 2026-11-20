@@ -123,7 +123,7 @@ void list_orders(Runtime& runtime, const drogon::HttpRequestPtr& request,
         "  AND ($5::timestamptz IS NULL OR o.created_at >= $5::timestamptz) "
         "  AND ($6::timestamptz IS NULL OR o.created_at <= $6::timestamptz)";
 
-    auto total = db.exec("SELECT count(*)" + where, scope);
+    auto total = db.exec("SELECT count(*) FROM orders o" + where, scope);
     const long long total_rows = total.i64(0, 0);
 
     auto summary = db.exec(

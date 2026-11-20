@@ -179,3 +179,55 @@
 .status.stopping {
   opacity: 0.9;
 }
+
+/* --- Administrative screens ------------------------------------------- */
+
+.admin-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+  margin: 18px 0 8px;
+}
+
+.admin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.admin-block h3,
+.panel h3 {
+  margin: 20px 0 0;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+
+.admin-action {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.inline-input {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-input input {
+  flex: 1;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.row-selected td {
+  background: rgba(56, 189, 248, 0.08);
+}
