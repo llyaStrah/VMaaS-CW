@@ -30,13 +30,15 @@ backend/
   src/providers/               libvirt/QEMU-KVM, mock, Prometheus HTTP API
   src/worker/                  provisioning, monitoring, outbox relay
   tests/                       unit-тесты (CTest)
-db/migrations/                 SQL-миграции V001, V002
+db/migrations/                 SQL-миграции V001–V003
 docker/                        конфигурация Prometheus и seed БД
 docs/openapi.yaml              OpenAPI-контракт (доступен в API по /openapi.yaml)
-docs/uml/                      PlantUML-исходники диаграмм
 frontend/                      React + TypeScript SPA
-CHECKLIST.md                   чек-лист соответствия спецификации
 ```
+
+Чек-лист соответствия спецификации и сама спецификация требований лежат в
+родительском каталоге (`../CHECKLIST.md`, `../Спецификация_требований_VMaaS.md`) и
+в этот репозиторий не входят.
 
 `backend/mvp` больше нет: это была версия проекта, а не модуль. Код разделён по
 ответственности (api / infra / kafka / providers / worker), поэтому расширяется
@@ -49,7 +51,7 @@ CHECKLIST.md                   чек-лист соответствия спец
 ```bash
 cd vmaas
 cp .env.example .env
-# JWT_SECRET обязателен: API и воркеры не стартуют без него
+# JWT_SECRET обязателен: без него compose не запускается, API проверяет длину
 openssl rand -hex 32   # вставьте результат в .env как JWT_SECRET=...
 docker compose up --build
 ```
@@ -103,7 +105,8 @@ npm run build    # проверка типов + production-сборка
 | Проекты | `GET /projects`, `GET /projects/{id}/quotas` |
 | Заказы | `POST/GET /projects/{id}/orders`, `GET /orders`, `GET /orders/{id}`, `GET /orders/{id}/events`, `POST /orders/{id}/retry` |
 | VM | `GET /vms`, `GET /vms/{id}`, `POST /vms/{id}/actions`, `GET /vms/{id}/metrics` |
-| Администрирование | `GET /admin/audit` (ADMIN/OPERATOR) |
+| Администрирование | `GET /admin/audit`, `GET /admin/users` (ADMIN/OPERATOR) |
+| Управление (ADMIN) | `/admin/projects`, `/admin/projects/{id}/members`, `/admin/projects/{id}/quotas`, `/admin/catalog/images`, `/admin/catalog/flavors` — чтение, создание, изменение, деактивация |
 | Система | `/health/live`, `/health/ready`, `/metrics`, `/runtime` |
 
 `{id}` в маршрутах VM — UUID заказа: одна VM на заказ, поэтому заказ служит
@@ -172,7 +175,8 @@ libvirt (`libvirt_domain_info_*`), подключаемый к тому же Pro
 - CORS ограничен `CORS_ALLOWED_ORIGINS`, а не `*`.
 - SQL параметризован; каждое соединение берётся из пула, поэтому запросы не
   сериализуются глобальным мьютексом.
-- Аудит фиксирует создание заказа, повтор, команды VM и не содержит секретов.
+- Аудит фиксирует создание и повтор заказа, команды VM и административные
+  изменения (проекты, участники, квоты, каталог) и не содержит секретов.
 
 ## Реальная виртуализация (libvirt)
 
@@ -202,7 +206,22 @@ ctest --test-dir build --output-on-failure
 
 ## Ограничения текущей версии
 
-См. `CHECKLIST.md`: не реализованы автоматическая отмена просроченных `PENDING`,
-административный UI управления каталогом и участниками, интеграционные тесты с
-Testcontainers и графики Grafana. Перечисленное отмечено в чек-листе как
-запланированное.
+- Нет раннера миграций: SQL из `db/migrations` применяется только при первом
+  старте пустого тома (`docker-entrypoint-initdb.d`), поэтому на существующей базе
+  новые миграции не применяются; нужен `docker compose down -v` или отдельный
+  инструмент миграций.
+- Нет интеграционных тестов (REST + PostgreSQL, Kafka, outbox), функциональных
+  сценариев, UI-проверок и CI; в CTest входят только модульные тесты домена и
+  криптопримитивов.
+- Не реализована автоматическая отмена просроченных `PENDING` заказов с
+  освобождением резервов.
+- В `/metrics` нет лага потребителя Kafka, длительности provisioning и счётчика
+  ошибок внешних API.
+- Реальные метрики libvirt требуют экспортёра (`libvirt_domain_info_*`); без него
+  worker пишет синтетические значения. Grafana в поставку не входит.
+- Нет ограничения частоты попыток входа и очистки истёкших refresh-токенов.
+- Административный UI управления каталогом, проектами, участниками и квотами
+  реализован (`AdminCatalog`, `AdminProjects`); управление глобальными ролями и
+  статусом учётной записи отсутствует.
+- Демонстрационный стенд работает без TLS, пароль учебной базы данных задан в
+  `compose.yaml`.
