@@ -682,7 +682,7 @@ paths:
     get:
       tags: [Admin]
       summary: Поиск учётных записей
-      description: Требует роль ADMIN. Используется формой назначения участников проекта.
+      description: Требует роль ADMIN. Показывает статус и глобальные роли каждой записи.
       parameters:
         - name: query
           in: query
@@ -699,6 +699,58 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/UserSummary' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: Изменить глобальные роли или статус учётной записи
+      description: >-
+        Требует роль ADMIN. Передаются только изменяемые поля. Отключение
+        (`DISABLED`) отзывает все refresh-токены и запрещено для собственной
+        учётной записи; снятие роли ADMIN с последнего активного администратора
+        также отклоняется.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Обновлённая учётная запись
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Самоблокировка или попытка убрать последнего активного ADMIN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/roles:
+    get:
+      tags: [Admin]
+      summary: Глобальные роли установки
+      description: Требует роль ADMIN. Справочник для назначения ролей учётным записям.
+      responses:
+        '200':
+          description: Роли
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/GlobalRole' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
   /admin/catalog/images:
@@ -1227,6 +1279,25 @@ components:
         email: { type: string, format: email }
         displayName: { type: string }
         status: { type: string, enum: [ACTIVE, DISABLED] }
+        roles:
+          type: array
+          items: { type: string, enum: [USER, ADMIN, OPERATOR] }
+
+    UserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        roles:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [USER, ADMIN, OPERATOR] }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+
+    GlobalRole:
+      type: object
+      properties:
+        code: { type: string, enum: [USER, ADMIN, OPERATOR] }
+        name: { type: string }
 
     AdminImage:
       allOf:

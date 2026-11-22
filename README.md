@@ -30,7 +30,7 @@ backend/
   src/providers/               libvirt/QEMU-KVM, mock, Prometheus HTTP API
   src/worker/                  provisioning, monitoring, outbox relay
   tests/                       unit-тесты (CTest)
-db/migrations/                 SQL-миграции V001–V003
+db/migrations/                 SQL-миграции V001–V003 (применяет vmaas-migrate)
 docker/                        конфигурация Prometheus и seed БД
 docs/openapi.yaml              OpenAPI-контракт (доступен в API по /openapi.yaml)
 frontend/                      React + TypeScript SPA
@@ -72,6 +72,18 @@ docker compose up --build
 docker compose down -v && docker compose up --build
 ```
 
+Миграции применяет отдельный одноразовый сервис `migrate`: он выполняет
+`db/migrations/V*.sql` по порядку в транзакции и записывает версию с контрольной
+суммой в `schema_migrations`. Повторный запуск пропускает уже применённое, поэтому
+новая миграция достаточно положить в `db/migrations` и выполнить
+`docker compose up` — пересоздавать том не нужно. База, созданная до появления
+раннера, при первом запуске распознаётся по отсутствию `schema_migrations` и
+помечается как уже применённая (baseline), данные при этом сохраняются.
+Seed (`docker/postgres-init/002-seed.sql`) идемпотентен и применяется тем же
+сервисом после миграций: он создаёт расширение `pgcrypto`, демо-пользователя с
+паролем `Demo1234!` и демо-каталог (образ, пять flavors, проект с квотами). API
+эти данные не создаёт, поэтому seed — единственный источник истины.
+
 ## Локальная разработка SPA
 
 ```bash
@@ -92,6 +104,8 @@ npm run build    # проверка типов + production-сборка
 | `METRICS_SOURCE` | `auto`, `prometheus` или `synthetic` |
 | `PROMETHEUS_URL` | адрес Prometheus HTTP API |
 | `CORS_ALLOWED_ORIGINS` | список разрешённых origin SPA |
+| `PENDING_ORDER_TTL_SECONDS` | сколько секунд заказ может ждать провижининга, по умолчанию 900; `0` отключает отмену |
+| `PENDING_ORDER_SWEEP_SECONDS` | период проверки просроченных `PENDING`, по умолчанию 30 с |
 | `LIBVIRT_URI`, `LIBVIRT_IMAGE_DIR`, `LIBVIRT_DISK_DIR`, `LIBVIRT_NETWORK` | параметры гипервизора |
 
 ## REST API
@@ -105,13 +119,18 @@ npm run build    # проверка типов + production-сборка
 | Проекты | `GET /projects`, `GET /projects/{id}/quotas` |
 | Заказы | `POST/GET /projects/{id}/orders`, `GET /orders`, `GET /orders/{id}`, `GET /orders/{id}/events`, `POST /orders/{id}/retry` |
 | VM | `GET /vms`, `GET /vms/{id}`, `POST /vms/{id}/actions`, `GET /vms/{id}/metrics` |
-| Администрирование | `GET /admin/audit`, `GET /admin/users` (ADMIN/OPERATOR) |
-| Управление (ADMIN) | `/admin/projects`, `/admin/projects/{id}/members`, `/admin/projects/{id}/quotas`, `/admin/catalog/images`, `/admin/catalog/flavors` — чтение, создание, изменение, деактивация |
+| Администрирование | `GET /admin/audit` (ADMIN/OPERATOR), `GET /admin/users` (ADMIN) |
+| Управление (ADMIN) | `/admin/projects`, `/admin/projects/{id}/members`, `/admin/projects/{id}/quotas`, `/admin/users/{id}`, `/admin/roles`, `/admin/catalog/images`, `/admin/catalog/flavors` — чтение, создание, изменение, деактивация; для учётных записей — глобальные роли и статус `ACTIVE`/`DISABLED` |
 | Система | `/health/live`, `/health/ready`, `/metrics`, `/runtime` |
 
 `{id}` в маршрутах VM — UUID заказа: одна VM на заказ, поэтому заказ служит
 внешним идентификатором ресурса. Ошибки единообразны:
 `{"code","message","correlationId","details"}`.
+
+Заголовок `X-Correlation-Id` принимается, только если это UUID; любое другое
+значение заменяется сгенерированным идентификатором. Одно и то же значение
+возвращается в заголовке ответа, в поле `correlationId` ошибки и попадает в
+`audit_log` и в события, поэтому тело ответа и заголовок всегда совпадают.
 
 Создание заказа требует заголовок `Idempotency-Key`; повтор с тем же ключом
 возвращает существующий заказ (`idempotentReplay: true`).
@@ -175,8 +194,10 @@ libvirt (`libvirt_domain_info_*`), подключаемый к тому же Pro
 - CORS ограничен `CORS_ALLOWED_ORIGINS`, а не `*`.
 - SQL параметризован; каждое соединение берётся из пула, поэтому запросы не
   сериализуются глобальным мьютексом.
-- Аудит фиксирует создание и повтор заказа, команды VM и административные
-  изменения (проекты, участники, квоты, каталог) и не содержит секретов.
+- Аудит фиксирует создание и повтор заказа, команды VM, административные
+  изменения (проекты, участники, квоты, каталог, глобальные роли и статус
+  учётных записей) и отклонённые запросы
+  (`403`/`404`/`409`, действие `REQUEST_REJECTED`); секретов и токенов в нём нет.
 
 ## Реальная виртуализация (libvirt)
 
@@ -204,24 +225,37 @@ ctest --test-dir build --output-on-failure
 
 `docker build` выполняет те же шаги и запускает `ctest` внутри образа.
 
+Сквозной REST-сценарий проверяется против поднятого стека в mock-режиме:
+регистрация, заказ с `Idempotency-Key` и повтор, провижининг до `READY`, история
+событий, отказ `403` для USER на `/admin/users`, `409 LAST_ADMIN` и
+`409 SELF_DISABLE_FORBIDDEN` для администратора:
+
+```bash
+docker compose up -d --build
+bash tests/integration/order_scenario.sh
+```
+
+Скрипт создаёт тестового пользователя и выдаёт ему роль ADMIN через SQL, поэтому
+проверку `LAST_ADMIN` нужно запускать на чистом стенде. Те же шаги и
+typecheck/сборку SPA выполняет GitHub Actions (`.github/workflows/ci.yml`).
+
 ## Ограничения текущей версии
 
-- Нет раннера миграций: SQL из `db/migrations` применяется только при первом
-  старте пустого тома (`docker-entrypoint-initdb.d`), поэтому на существующей базе
-  новые миграции не применяются; нужен `docker compose down -v` или отдельный
-  инструмент миграций.
-- Нет интеграционных тестов (REST + PostgreSQL, Kafka, outbox), функциональных
-  сценариев, UI-проверок и CI; в CTest входят только модульные тесты домена и
-  криптопримитивов.
-- Не реализована автоматическая отмена просроченных `PENDING` заказов с
-  освобождением резервов.
+- Миграции только вперёд: down-скриптов нет, а изменение уже применённого файла
+  обнаруживается по контрольной сумме и останавливает старт `migrate`.
+- В CTest входят только модульные тесты домена и криптопримитивов; сквозной
+  REST-сценарий (`tests/integration/order_scenario.sh`) покрывает заказ на
+  mock-провайдере, RBAC и защиту последнего ADMIN, но Kafka/outbox и UI
+  по-прежнему без автоматических тестов.
 - В `/metrics` нет лага потребителя Kafka, длительности provisioning и счётчика
   ошибок внешних API.
 - Реальные метрики libvirt требуют экспортёра (`libvirt_domain_info_*`); без него
   worker пишет синтетические значения. Grafana в поставку не входит.
 - Нет ограничения частоты попыток входа и очистки истёкших refresh-токенов.
-- Административный UI управления каталогом, проектами, участниками и квотами
-  реализован (`AdminCatalog`, `AdminProjects`); управление глобальными ролями и
-  статусом учётной записи отсутствует.
+- Административный UI покрывает каталог, проекты, участников, квоты, а также
+  глобальные роли и статус учётных записей (`AdminCatalog`, `AdminProjects`,
+  `AdminUsers`). Отключение учётной записи отзывает её refresh-токены, но уже
+  выданный access JWT перестаёт приниматься только на следующем запросе —
+  отдельного списка отозванных access-токенов нет.
 - Демонстрационный стенд работает без TLS, пароль учебной базы данных задан в
   `compose.yaml`.
