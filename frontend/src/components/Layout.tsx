@@ -72,7 +72,13 @@ export function Layout() {
                 to="/admin/projects"
                 className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
               >
-                <span>◫</span> Проекты и роли
+                <span>◫</span> Проекты и участники
+              </NavLink>
+              <NavLink
+                to="/admin/users"
+                className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+              >
+                <span>◍</span> Пользователи и роли
               </NavLink>
               <NavLink
                 to="/admin/catalog"

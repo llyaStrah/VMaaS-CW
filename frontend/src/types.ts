@@ -160,6 +160,12 @@ export interface UserSummary {
   email: string;
   displayName: string;
   status: string;
+  roles: string[];
+}
+
+export interface GlobalRole {
+  code: string;
+  name: string;
 }
 
 export interface AdminImage extends Image {

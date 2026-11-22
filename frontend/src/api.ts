@@ -2,6 +2,7 @@ import type {
   AdminFlavor,
   AdminImage,
   AdminProject,
+  GlobalRole,
   ProjectMember,
   Quota,
   Session,
@@ -172,6 +173,9 @@ export const adminApi = {
       body: limits,
     }),
   users: (search = '') => request<{ items: UserSummary[] }>(`/api/v1/admin/users${query(search)}`),
+  roles: () => request<{ items: GlobalRole[] }>('/api/v1/admin/roles'),
+  updateUser: (id: string, body: { roles?: string[]; status?: string }) =>
+    request<UserSummary>(`/api/v1/admin/users/${id}`, { method: 'PATCH', body }),
   images: () => request<{ items: AdminImage[] }>('/api/v1/admin/catalog/images'),
   createImage: (body: ImageInput) =>
     request<AdminImage>('/api/v1/admin/catalog/images', { method: 'POST', body }),
