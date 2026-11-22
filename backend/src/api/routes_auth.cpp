@@ -104,9 +104,23 @@ void register_auth_routes(Runtime& runtime) {
             const std::string user_id = created.str(0, 0);
             db.exec("INSERT INTO user_roles(user_id,role_id) SELECT $1::bigint,id FROM roles WHERE code='USER' "
                     "ON CONFLICT DO NOTHING", {user_id});
-            const auto project = db.exec(
-                "INSERT INTO projects(name,status,created_by) VALUES($1,'ACTIVE',$2::bigint) RETURNING id::text",
-                {"Личный проект " + display, user_id});
+            // projects.name is unique, while display names are not. Keep the natural
+            // name when it is free and add the account id only when another project
+            // already owns that name, so a duplicate display name cannot fail the
+            // registration. Both variants are truncated by characters (left counts
+            // characters, not bytes) to fit the VARCHAR(120) column.
+            auto project = db.exec(
+                "INSERT INTO projects(name,status,created_by) "
+                "VALUES(left('Личный проект ' || $1,120),'ACTIVE',$2::bigint) "
+                "ON CONFLICT (name) DO NOTHING RETURNING id::text",
+                {display, user_id});
+            if (project.empty()) {
+                project = db.exec(
+                    "INSERT INTO projects(name,status,created_by) "
+                    "VALUES(left('Личный проект ' || $1,99) || ' #' || $2,'ACTIVE',$2::bigint) "
+                    "RETURNING id::text",
+                    {display, user_id});
+            }
             const std::string project_id = project.str(0, 0);
             db.exec("INSERT INTO project_members(project_id,user_id,role_code) VALUES($1::bigint,$2::bigint,'OWNER')",
                     {project_id, user_id});
