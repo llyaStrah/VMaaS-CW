@@ -69,6 +69,11 @@ target_link_libraries(vmaas-metrics PRIVATE vmaas_core)
 add_executable(vmaas-outbox backend/src/worker/outbox_relay.cpp)
 target_link_libraries(vmaas-outbox PRIVATE vmaas_core)
 
+# Applies db/migrations in order and records them in schema_migrations; runs as a
+# one-shot compose service before the API and the workers start.
+add_executable(vmaas-migrate backend/src/maintenance/migrate.cpp)
+target_link_libraries(vmaas-migrate PRIVATE vmaas_core)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(vmaas_tests

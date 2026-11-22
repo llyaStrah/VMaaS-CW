@@ -40,20 +40,6 @@ int main() {
     auto pool = std::make_unique<infra::Pool>(runtime.config.database_url, runtime.config.pool_size);
     runtime.pool = pool.get();
 
-    // The API keeps the identity/catalog bootstrap the demo depends on, so a
-    // fresh volume always has the demo identity and the five flavors.
-    {
-        auto db = runtime.db();
-        db.exec("CREATE EXTENSION IF NOT EXISTS pgcrypto");
-        db.exec("UPDATE users SET password_hash=crypt('Demo1234!',gen_salt('bf')) "
-                "WHERE id=1 AND password_hash LIKE '%placeholder%'");
-        db.exec("INSERT INTO flavors(id,name,vcpu,memory_mb,disk_gb,active) OVERRIDING SYSTEM VALUE VALUES "
-                "(1,'small',2,4096,40,true),(2,'medium',4,8192,80,true),(3,'large',6,12288,120,true),"
-                "(4,'compute',8,16384,160,true),(5,'memory',8,32768,200,true) "
-                "ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,vcpu=EXCLUDED.vcpu,"
-                "memory_mb=EXCLUDED.memory_mb,disk_gb=EXCLUDED.disk_gb,active=true");
-    }
-
     const std::string openapi_path = config::env("OPENAPI_PATH", "/usr/local/share/vmaas/openapi.yaml");
     runtime.openapi_yaml = read_file(openapi_path);
 

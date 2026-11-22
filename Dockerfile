@@ -67,12 +67,17 @@ COPY --from=backend-build /src/build/vmaas-api /usr/local/bin/vmaas-api
 COPY --from=backend-build /src/build/vmaas-worker /usr/local/bin/vmaas-worker
 COPY --from=backend-build /src/build/vmaas-metrics /usr/local/bin/vmaas-metrics
 COPY --from=backend-build /src/build/vmaas-outbox /usr/local/bin/vmaas-outbox
+COPY --from=backend-build /src/build/vmaas-migrate /usr/local/bin/vmaas-migrate
 
 COPY --from=frontend-build /src/frontend/dist /usr/local/share/vmaas/frontend
 COPY docs/openapi.yaml /usr/local/share/vmaas/openapi.yaml
+COPY db/migrations /usr/local/share/vmaas/migrations
+COPY docker/postgres-init/002-seed.sql /usr/local/share/vmaas/seed.sql
 
 ENV FRONTEND_DIR=/usr/local/share/vmaas/frontend \
-    OPENAPI_PATH=/usr/local/share/vmaas/openapi.yaml
+    OPENAPI_PATH=/usr/local/share/vmaas/openapi.yaml \
+    MIGRATIONS_DIR=/usr/local/share/vmaas/migrations \
+    SEED_SQL_PATH=/usr/local/share/vmaas/seed.sql
 
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/vmaas-api"]

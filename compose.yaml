@@ -15,6 +15,8 @@ x-app: &app
     CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
     PROVISIONING_TIMEOUT_SECONDS: ${PROVISIONING_TIMEOUT_SECONDS:-180}
     PROVISIONING_MAX_ATTEMPTS: ${PROVISIONING_MAX_ATTEMPTS:-3}
+    PENDING_ORDER_TTL_SECONDS: ${PENDING_ORDER_TTL_SECONDS:-900}
+    PENDING_ORDER_SWEEP_SECONDS: ${PENDING_ORDER_SWEEP_SECONDS:-30}
     METRICS_INTERVAL_SECONDS: ${METRICS_INTERVAL_SECONDS:-30}
   restart: unless-stopped
 
@@ -29,10 +31,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./db/migrations/V001__initial_schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
-      - ./db/migrations/V002__order_lifecycle_states.sql:/docker-entrypoint-initdb.d/002-lifecycle.sql:ro
-      - ./db/migrations/V003__admin_management.sql:/docker-entrypoint-initdb.d/003-admin.sql:ro
-      - ./docker/postgres-init/002-seed.sql:/docker-entrypoint-initdb.d/004-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vmaas -d vmaas"]
       interval: 5s
@@ -80,6 +78,17 @@ services:
       timeout: 5s
       retries: 10
 
+  # One-shot schema migration. The schema is versioned in schema_migrations, so a
+  # new migration file is applied on the next `docker compose up` without wiping
+  # the volume. A database created before the runner existed is baselined once.
+  migrate:
+    <<: *app
+    entrypoint: ["/usr/local/bin/vmaas-migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     <<: *app
     environment:
@@ -94,6 +103,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/ready || exit 1"]
       interval: 10s
@@ -106,6 +117,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
     volumes:
@@ -119,6 +132,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
 
@@ -128,6 +143,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
 
