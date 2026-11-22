@@ -60,6 +60,7 @@ drogon::HttpResponsePtr json_response(int status, const json& body);
 drogon::HttpResponsePtr error_response(int status, const std::string& code, const std::string& message,
                                        const std::string& correlation_id, const json& details = nullptr);
 drogon::HttpResponsePtr no_content();
+bool looks_like_uuid(const std::string& value);
 std::string correlation_id(const drogon::HttpRequestPtr& request);
 std::string query_param(const drogon::HttpRequestPtr& request, const std::string& name,
                         const std::string& fallback = {});

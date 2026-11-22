@@ -11,21 +11,6 @@ namespace {
 
 using Callback = std::function<void(const drogon::HttpResponsePtr&)>;
 
-// Validated before the value reaches the database: an unparsable filter used to
-// surface as a 500 from the PostgreSQL cast instead of a documented 400.
-bool looks_like_uuid(const std::string& value) {
-    if (value.size() != 36) return false;
-    for (std::size_t i = 0; i < value.size(); ++i) {
-        const char c = value[i];
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            if (c != '-') return false;
-        } else if (!std::isxdigit(static_cast<unsigned char>(c))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool looks_like_timestamp(const std::string& value) {
     static const std::regex pattern(
         R"(^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$)");
@@ -83,6 +68,15 @@ bool valid_project_status(const std::string& status) {
 
 bool valid_member_role(const std::string& role) {
     return role == "OWNER" || role == "MEMBER" || role == "VIEWER";
+}
+
+// Global roles live in roles/user_roles and are assigned outside projects.
+bool valid_global_role(const std::string& role) {
+    return role == "USER" || role == "ADMIN" || role == "OPERATOR";
+}
+
+bool has_code(const std::vector<std::string>& roles, const std::string& code) {
+    return std::find(roles.begin(), roles.end(), code) != roles.end();
 }
 
 bool valid_resource(const std::string& resource) {
@@ -851,20 +845,182 @@ void register_admin_routes(Runtime& runtime) {
             const std::string query = trim(query_param(request, "query"));
             auto db = runtime.db();
             auto result = db.exec(
-                "SELECT id::text,email,display_name,status FROM users "
-                "WHERE ($1='' OR email ILIKE '%' || $1 || '%' OR display_name ILIKE '%' || $1 || '%') "
-                "ORDER BY email LIMIT 50",
+                "SELECT u.id::text,u.email,u.display_name,u.status,"
+                "COALESCE((SELECT json_agg(r.code ORDER BY r.code) FROM user_roles ur "
+                "  JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id),'[]'::json)::text "
+                "FROM users u "
+                "WHERE ($1='' OR u.email ILIKE '%' || $1 || '%' OR u.display_name ILIKE '%' || $1 || '%') "
+                "ORDER BY u.email LIMIT 50",
                 {query});
             json items = json::array();
             for (int i = 0; i < result.row_count(); ++i) {
                 items.push_back({{"id", result.str(i, 0)},
                                  {"email", result.str(i, 1)},
                                  {"displayName", result.str(i, 2)},
-                                 {"status", result.str(i, 3)}});
+                                 {"status", result.str(i, 3)},
+                                 {"roles", json::parse(result.str(i, 4))}});
             }
             callback(json_response(200, {{"items", items}}));
         }),
         {Get});
+
+    app().registerHandler(
+        "/api/v1/admin/roles",
+        guarded(runtime, [&runtime](const HttpRequestPtr& request,
+                                    std::function<void(const HttpResponsePtr&)>&& callback) {
+            const std::string correlation = correlation_id(request);
+            if (!require_admin(runtime, request, callback, correlation)) return;
+            auto db = runtime.db();
+            auto result = db.exec("SELECT code,name FROM roles ORDER BY code");
+            json items = json::array();
+            for (int i = 0; i < result.row_count(); ++i)
+                items.push_back({{"code", result.str(i, 0)}, {"name", result.str(i, 1)}});
+            callback(json_response(200, {{"items", items}}));
+        }),
+        {Get});
+
+    // PATCH touches only the fields the body names. Disabling revokes every
+    // refresh token and is refused for the acting admin. Account administration
+    // is serialized by a transaction-scoped advisory lock: locking just the
+    // target row is not enough, because two admins demoting each other would
+    // both see the other as a remaining active ADMIN and commit, leaving none.
+    app().registerHandler(
+        "/api/v1/admin/users/{1}",
+        guarded_path(runtime, [&runtime](const HttpRequestPtr& request,
+                                    std::function<void(const HttpResponsePtr&)>&& callback,
+                                    std::string raw_id) {
+            const std::string correlation = correlation_id(request);
+            const auto actor = require_admin(runtime, request, callback, correlation);
+            if (!actor) return;
+            const auto user_id = parse_id(raw_id);
+            if (!user_id) {
+                callback(error_response(404, "USER_NOT_FOUND", "Account does not exist", correlation));
+                return;
+            }
+
+            std::string parse_error;
+            const auto body = parse_body(request, parse_error);
+            if (!body) {
+                callback(error_response(400, "INVALID_JSON", parse_error, correlation));
+                return;
+            }
+            const bool has_roles = body->contains("roles");
+            const bool has_status = body->contains("status");
+            if (!has_roles && !has_status) {
+                callback(error_response(400, "VALIDATION_ERROR", "roles or status is required", correlation));
+                return;
+            }
+
+            std::vector<std::string> roles;
+            if (has_roles) {
+                const auto& raw_roles = (*body)["roles"];
+                if (!raw_roles.is_array() || raw_roles.empty()) {
+                    callback(error_response(400, "VALIDATION_ERROR",
+                                            "roles must be a non-empty array of role codes", correlation));
+                    return;
+                }
+                for (const auto& item : raw_roles) {
+                    const std::string code = item.is_string() ? trim(item.get<std::string>()) : std::string();
+                    if (!valid_global_role(code)) {
+                        callback(error_response(400, "VALIDATION_ERROR", "Unsupported role: " + code,
+                                                correlation));
+                        return;
+                    }
+                    if (!has_code(roles, code)) roles.push_back(code);
+                }
+            }
+
+            std::string status;
+            if (has_status) {
+                status = (*body)["status"].is_string() ? trim((*body)["status"].get<std::string>())
+                                                       : std::string();
+                if (status != "ACTIVE" && status != "DISABLED") {
+                    callback(error_response(400, "VALIDATION_ERROR", "status must be ACTIVE or DISABLED",
+                                            correlation));
+                    return;
+                }
+            }
+
+            auto db = runtime.db();
+            infra::Transaction transaction(db);
+            // Same key for every account change, released by COMMIT/ROLLBACK.
+            db.exec("SELECT pg_advisory_xact_lock($1::bigint)", {"508145535348"});
+            auto target = db.exec("SELECT email,display_name,status FROM users WHERE id=$1::bigint FOR UPDATE",
+                                  {std::to_string(*user_id)});
+            if (target.empty()) {
+                callback(error_response(404, "USER_NOT_FOUND", "Account does not exist", correlation));
+                return;
+            }
+            auto granted = db.exec(
+                "SELECT r.code FROM roles r JOIN user_roles ur ON ur.role_id=r.id "
+                "WHERE ur.user_id=$1::bigint ORDER BY r.code",
+                {std::to_string(*user_id)});
+            std::vector<std::string> current_roles;
+            for (int i = 0; i < granted.row_count(); ++i) current_roles.push_back(granted.str(i, 0));
+
+            const std::string current_status = target.str(0, 2);
+            const bool disabling = has_status && status == "DISABLED" && current_status != "DISABLED";
+            if (disabling && actor->id == std::to_string(*user_id)) {
+                callback(error_response(409, "SELF_DISABLE_FORBIDDEN",
+                                        "An administrator cannot disable their own account", correlation));
+                return;
+            }
+
+            const std::vector<std::string>& next_roles = has_roles ? roles : current_roles;
+            const std::string next_status = has_status ? status : current_status;
+            const bool admin_now = current_status == "ACTIVE" && has_code(current_roles, "ADMIN");
+            const bool admin_after = next_status == "ACTIVE" && has_code(next_roles, "ADMIN");
+            if (admin_now && !admin_after) {
+                auto others = db.exec(
+                    "SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id=u.id "
+                    "JOIN roles r ON r.id=ur.role_id "
+                    "WHERE r.code='ADMIN' AND u.status='ACTIVE' AND u.id<>$1::bigint",
+                    {std::to_string(*user_id)});
+                if (others.i64(0, 0) == 0) {
+                    callback(error_response(409, "LAST_ADMIN", "At least one active ADMIN must remain",
+                                            correlation));
+                    return;
+                }
+            }
+
+            int revoked = 0;
+            if (has_roles) {
+                db.exec("DELETE FROM user_roles WHERE user_id=$1::bigint", {std::to_string(*user_id)});
+                for (const auto& code : roles)
+                    db.exec("INSERT INTO user_roles(user_id,role_id) SELECT $1::bigint,id FROM roles "
+                            "WHERE code=$2",
+                            {std::to_string(*user_id), code});
+                write_audit(db, *actor, std::nullopt, "USER_ROLES_UPDATED", "USER", std::to_string(*user_id),
+                            correlation, {{"previous", current_roles}, {"roles", roles}});
+            }
+            if (has_status && status != current_status) {
+                db.exec("UPDATE users SET status=$2,updated_at=now() WHERE id=$1::bigint",
+                        {std::to_string(*user_id), status});
+                if (status == "DISABLED") {
+                    auto tokens = db.exec("UPDATE refresh_tokens SET revoked_at=now() "
+                                          "WHERE user_id=$1::bigint AND revoked_at IS NULL RETURNING id",
+                                          {std::to_string(*user_id)});
+                    revoked = tokens.row_count();
+                }
+                write_audit(db, *actor, std::nullopt, "USER_STATUS_UPDATED", "USER", std::to_string(*user_id),
+                            correlation, {{"from", current_status}, {"to", status},
+                                         {"revokedTokens", revoked}});
+            }
+            transaction.commit();
+
+            auto refreshed = db.exec(
+                "SELECT u.id::text,u.email,u.display_name,u.status,"
+                "COALESCE((SELECT json_agg(r.code ORDER BY r.code) FROM user_roles ur "
+                "  JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=u.id),'[]'::json)::text "
+                "FROM users u WHERE u.id=$1::bigint",
+                {std::to_string(*user_id)});
+            callback(json_response(200, {{"id", refreshed.str(0, 0)},
+                                         {"email", refreshed.str(0, 1)},
+                                         {"displayName", refreshed.str(0, 2)},
+                                         {"status", refreshed.str(0, 3)},
+                                         {"roles", json::parse(refreshed.str(0, 4))}}));
+        }),
+        {Patch});
 
     // --- Catalog: images --------------------------------------------------
 
