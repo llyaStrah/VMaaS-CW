@@ -97,6 +97,8 @@ struct WorkerConfig {
     int provisioning_timeout_seconds{180};
     int metrics_interval_seconds{30};
     int max_attempts{3};
+    int pending_order_ttl_seconds{900};
+    int pending_sweep_interval_seconds{30};
 
     static WorkerConfig load(const std::string& default_group) {
         WorkerConfig config;
@@ -115,6 +117,8 @@ struct WorkerConfig {
         config.provisioning_timeout_seconds = env_int("PROVISIONING_TIMEOUT_SECONDS", 180);
         config.metrics_interval_seconds = env_int("METRICS_INTERVAL_SECONDS", 30);
         config.max_attempts = env_int("PROVISIONING_MAX_ATTEMPTS", 3);
+        config.pending_order_ttl_seconds = env_int("PENDING_ORDER_TTL_SECONDS", 900);
+        config.pending_sweep_interval_seconds = env_int("PENDING_ORDER_SWEEP_SECONDS", 30);
         return config;
     }
 };

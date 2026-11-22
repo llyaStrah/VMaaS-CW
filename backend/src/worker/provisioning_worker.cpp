@@ -1,3 +1,4 @@
+#include "../common/backoff.hpp"
 #include "../common/config.hpp"
 #include "../infra/db.hpp"
 #include "../infra/outbox.hpp"
@@ -135,6 +136,43 @@ void finish_failed(infra::Connection& db, const OrderRow& order, const std::stri
     transaction.commit();
 }
 
+// An order stays PENDING until its provisioning command is consumed. If that
+// command was lost (a crash between commit and publication, a purged topic, a
+// worker with the wrong consumer group), the order holds its quota reservation
+// forever. The sweeper cancels such orders in one short transaction and queues
+// the state change through the outbox, so the reservation release and the
+// event become visible together. FOR UPDATE SKIP LOCKED keeps two workers from
+// cancelling the same order.
+int cancel_expired_orders(infra::Connection& db, int ttl_seconds) {
+    infra::Transaction transaction(db);
+    auto expired = db.exec(
+        "UPDATE orders SET state='CANCELLED',failure_code='PENDING_TIMEOUT',updated_at=now() "
+        "WHERE id IN (SELECT id FROM orders WHERE state='PENDING' "
+        "AND created_at < now() - ($1::int * interval '1 second') "
+        "ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED) "
+        "RETURNING id::text,correlation_id::text",
+        {std::to_string(ttl_seconds)});
+    for (int row = 0; row < expired.row_count(); ++row) {
+        const std::string order_id = expired.str(row, 0);
+        const std::string correlation = expired.str(row, 1);
+        db.exec("UPDATE resource_reservations SET status='RELEASED',released_at=now() "
+                "WHERE order_id=$1::uuid AND status='HELD'",
+                {order_id});
+        db.exec("INSERT INTO order_events(order_id,from_state,to_state,event_type,details) "
+                "VALUES($1::uuid,'PENDING','CANCELLED','ORDER_EXPIRED',"
+                "jsonb_build_object('reason','PENDING_TIMEOUT','ttlSeconds',$2::int))",
+                {order_id, std::to_string(ttl_seconds)});
+        infra::outbox::queue(db, kafka::topics::kStateChanged, order_id, correlation,
+                             {{"orderId", order_id},
+                              {"fromState", "PENDING"},
+                              {"toState", "CANCELLED"},
+                              {"reason", "PENDING_TIMEOUT"}});
+        log_info("expired pending order cancelled: " + order_id, correlation);
+    }
+    transaction.commit();
+    return expired.row_count();
+}
+
 void provision(infra::Connection& db, ports::ComputeProvider& provider, const kafka::Envelope& event,
                const config::WorkerConfig& settings) {
     if (event.schema_version > 1) throw std::runtime_error("unsupported schema version");
@@ -182,7 +220,7 @@ void provision(infra::Connection& db, ports::ComputeProvider& provider, const ka
             last_error = error.what();
             log_error("provisioning attempt failed", last_error, order->correlation_id);
             if (attempt + 1 < settings.max_attempts)
-                std::this_thread::sleep_for(std::chrono::milliseconds(500 * (1 << attempt)));
+                std::this_thread::sleep_for(common::backoff_delay(std::chrono::milliseconds(500), attempt));
         }
     }
     finish_failed(db, *order, last_error, event.event_id);
@@ -318,8 +356,22 @@ int main() {
 
     log_info("provisioning worker started with provider " + settings.compute_provider);
     int attempts = 0;
+    auto next_expiry_sweep = std::chrono::steady_clock::now();
+    const int sweep_interval =
+        settings.pending_sweep_interval_seconds > 0 ? settings.pending_sweep_interval_seconds : 30;
     while (running) {
         const auto message = consumer->poll(1000);
+        if (settings.pending_order_ttl_seconds > 0 && std::chrono::steady_clock::now() >= next_expiry_sweep) {
+            try {
+                auto db = pool.acquire();
+                const int cancelled = cancel_expired_orders(db, settings.pending_order_ttl_seconds);
+                if (cancelled > 0)
+                    log_info("cancelled " + std::to_string(cancelled) + " expired pending orders");
+            } catch (const std::exception& error) {
+                log_error("expired pending order sweep failed", error.what());
+            }
+            next_expiry_sweep = std::chrono::steady_clock::now() + std::chrono::seconds(sweep_interval);
+        }
         if (!message) continue;
 
         std::string parse_error;
@@ -368,7 +420,7 @@ int main() {
             consumer->commit();
             attempts = 0;
         } else {
-            std::this_thread::sleep_for(std::chrono::seconds(1 << (attempts - 1)));
+            std::this_thread::sleep_for(common::backoff_delay(std::chrono::milliseconds(1000), attempts - 1));
         }
     }
 

@@ -1,5 +1,7 @@
 #include "prometheus_metrics.hpp"
 
+#include "../common/backoff.hpp"
+
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
 
@@ -115,7 +117,7 @@ double PrometheusMetricsProvider::query_scalar(const std::string& promql) const 
                                             : "HTTP status " + std::to_string(http_status);
         }
         if (attempt < settings_.retries)
-            std::this_thread::sleep_for(std::chrono::milliseconds(200 * (1 << attempt)));
+            std::this_thread::sleep_for(common::backoff_delay(std::chrono::milliseconds(200), attempt));
     }
     throw std::runtime_error("Prometheus query failed: " + last_error);
 }
