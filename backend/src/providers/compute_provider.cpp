@@ -51,10 +51,6 @@ std::string libvirt_error(const std::string& operation) {
     return operation + (error && error->message ? ": " + std::string(error->message) : " failed");
 }
 
-// Autostart mirrors the VM's desired state ("run again after a hypervisor
-// reboot"), so it is enabled on create/start and cleared on stop. It is
-// best-effort on purpose: a VM that cannot be marked autostart is still usable,
-// and failing provisioning over it would leave a defined domain behind.
 void set_autostart(virDomainPtr domain, const std::string& id, int enabled) {
     if (virDomainSetAutostart(domain, enabled) == 0) return;
     std::cerr << "{\"level\":\"warn\",\"service\":\"compute-provider\",\"vmId\":\"" << id
@@ -95,7 +91,6 @@ std::string yaml_escape(const std::string& input) {
     return result;
 }
 
-// The libvirt domain name is what hypervisor-level monitoring labels the VM by.
 std::string domain_name_for(const std::string& provider_vm_id) { return "vmaas-" + provider_vm_id; }
 
 std::string sanitize_hostname(const std::string& input) {
@@ -111,7 +106,6 @@ std::string sanitize_hostname(const std::string& input) {
     return result;
 }
 
-// Runs a command without a shell, capturing stdout and stderr for error messages.
 void run_process(const std::vector<std::string>& args, const std::filesystem::path& cwd,
                  const std::string& what) {
     if (args.empty()) throw std::runtime_error(what + ": no command given");
@@ -208,7 +202,6 @@ public:
     ports::VmInfo create(const ports::CreateVmRequest& request) override {
         if (auto* existing = lookup(request.order_id, false)) {
             int state = VIR_DOMAIN_NOSTATE, reason = 0;
-            // Active VMs are expected to come back after a hypervisor reboot.
             set_autostart(existing, request.order_id, 1);
             if (virDomainGetState(existing, &state, &reason, 0) == 0 && state == VIR_DOMAIN_SHUTOFF && virDomainCreate(existing) < 0) {
                 const auto error = libvirt_error("Could not resume VM creation after a previous attempt");
@@ -234,8 +227,6 @@ public:
         const auto overlay = (std::filesystem::path(disk_dir_) / (request.order_id + ".qcow2")).string();
         if (!std::filesystem::exists(overlay)) run_qemu_img(base.string(), overlay, request.disk_gb);
         const std::string domain_name = domain_name_for(request.order_id);
-        // NoCloud seed ISO (volume label "cidata"): sets the hostname and installs
-        // the SSH key, so the guest gets a DHCP address and can be reached by ssh.
         const auto seed_iso = write_seed_iso(request.order_id, request.name);
         std::ostringstream xml;
         xml << "<domain type='kvm'><name>" << xml_escape(domain_name) << "</name><uuid>"
@@ -253,7 +244,6 @@ public:
             << "<console type='pty'><target type='serial' port='0'/></console></devices></domain>";
         virDomainPtr domain = virDomainDefineXML(connection_, xml.str().c_str());
         if (!domain) throw std::runtime_error(libvirt_error("Could not define the VM domain"));
-        // Autostart so the guest is running again after a hypervisor reboot.
         set_autostart(domain, request.order_id, 1);
         if (virDomainCreate(domain) < 0) {
             const auto error = libvirt_error("Could not start the VM domain");
@@ -286,7 +276,6 @@ public:
 
     void stop(const std::string& id) override {
         auto* domain = lookup(id, true);
-        // An explicitly stopped VM must stay stopped across a hypervisor reboot.
         set_autostart(domain, id, 0);
         const int result = virDomainShutdown(domain);
         virDomainFree(domain);
@@ -327,9 +316,6 @@ private:
     std::string uri_, image_dir_, disk_dir_, network_, cloud_init_user_, ssh_public_key_;
     virConnectPtr connection_{};
 
-    // Uses LIBVIRT_SSH_PUBLIC_KEY / LIBVIRT_SSH_PUBLIC_KEY_FILE when configured;
-    // otherwise creates (once) an ed25519 key pair next to the VM disks, so the
-    // private key stays on the hypervisor's data directory.
     std::string resolve_ssh_public_key() const {
         const std::string inline_key = trim(env("LIBVIRT_SSH_PUBLIC_KEY"));
         if (!inline_key.empty()) return inline_key;
@@ -349,8 +335,6 @@ private:
         }
         std::filesystem::permissions(private_key,
                                      std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-        // The worker runs as root; hand the private key to the owner of the disk
-        // directory so the hypervisor's user can `ssh -i` without sudo.
         struct stat owner {};
         if (::stat(disk_dir_.c_str(), &owner) == 0) ::chown(private_key.c_str(), owner.st_uid, owner.st_gid);
         const auto key = trim(read_text_file(public_key));
@@ -414,8 +398,6 @@ private:
         else if (state == VIR_DOMAIN_CRASHED) mapped = "ERROR";
         else if (state == VIR_DOMAIN_PAUSED || state == VIR_DOMAIN_PMSUSPENDED) mapped = "STOPPED";
 
-        // Prefer the DHCP lease from the libvirt network; fall back to the host
-        // ARP table when the guest uses a static address.
         const auto read_ipv4 = [domain]() {
             std::string ip;
             virDomainInterfacePtr* interfaces = nullptr;
@@ -441,11 +423,11 @@ private:
         return {id, mapped, read_ipv4()};
     }
 };
-} // namespace
+}
 
 std::unique_ptr<ports::ComputeProvider> make_compute_provider(const std::string& provider_name) {
     if (provider_name == "mock") return std::make_unique<MockProvider>();
     if (provider_name == "libvirt") return std::make_unique<LibvirtProvider>();
     throw std::runtime_error("COMPUTE_PROVIDER must be either 'mock' or 'libvirt'");
 }
-} // namespace vmaas::providers
+}

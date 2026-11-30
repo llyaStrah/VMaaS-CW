@@ -42,7 +42,7 @@ std::string next_state(const std::string& action) {
     return "READY";
 }
 
-} // namespace
+}
 
 void register_vm_routes(Runtime& runtime) {
     using namespace drogon;
@@ -227,4 +227,4 @@ void register_vm_routes(Runtime& runtime) {
         {Get});
 }
 
-} // namespace vmaas::api
+}

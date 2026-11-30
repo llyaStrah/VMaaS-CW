@@ -42,8 +42,6 @@ void register_system_routes(Runtime& runtime) {
         }),
         {Get});
 
-    // Prometheus scrape endpoint. The exposition format is text based, so this
-    // handler is intentionally outside the JSON error helper.
     app().registerHandler(
         "/metrics",
         [&runtime](const HttpRequestPtr&, std::function<void(const HttpResponsePtr&)>&& callback) {
@@ -132,4 +130,4 @@ void register_system_routes(Runtime& runtime) {
         {Get});
 }
 
-} // namespace vmaas::api
+}

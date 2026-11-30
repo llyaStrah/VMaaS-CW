@@ -37,9 +37,6 @@ inline std::vector<std::string> split_list(const std::string& raw) {
     return items;
 }
 
-// The signing key must come from the environment. A short or missing key is a
-// configuration error: the service refuses to start instead of falling back to
-// a well-known default that would let anyone forge access tokens.
 inline std::string require_jwt_secret() {
     const std::string secret = env("JWT_SECRET");
     if (secret.size() < 32)
@@ -123,4 +120,4 @@ struct WorkerConfig {
     }
 };
 
-} // namespace vmaas::config
+}

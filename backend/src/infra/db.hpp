@@ -18,8 +18,6 @@ public:
     explicit DbError(const std::string& message) : std::runtime_error(message) {}
 };
 
-// Read-only view over a PGresult. Every value is returned as optional text; the
-// callers convert with the typed helpers so that NULL is never confused with "".
 class Result {
 public:
     Result() = default;
@@ -51,8 +49,6 @@ private:
 
 class Connection;
 
-// A single connection borrowed from the pool. Returned automatically and never
-// shared between threads, which is what makes concurrent request handling safe.
 class Connection {
 public:
     Connection(PGconn* raw, class Pool* owner);
@@ -93,7 +89,6 @@ private:
     int size_;
 };
 
-// Runs a unit of work in BEGIN/COMMIT and rolls back on any exception.
 class Transaction {
 public:
     explicit Transaction(Connection& connection);
@@ -107,4 +102,4 @@ private:
     bool finished_{false};
 };
 
-} // namespace vmaas::infra
+}

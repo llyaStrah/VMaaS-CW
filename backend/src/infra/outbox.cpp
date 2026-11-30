@@ -40,4 +40,4 @@ std::string queue(Connection& connection, const std::string& event_type,
     return event_id;
 }
 
-} // namespace vmaas::infra::outbox
+}

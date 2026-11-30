@@ -1,14 +1,3 @@
-#!/usr/bin/env bash
-# Restores the VMaaS data layout on the data disk (D:) at boot, without
-# /etc/fstab entries:
-#
-#   <data disk> ->  $DATA_MOUNT            (ntfs3, owned by uid/gid 1000)
-#   vmaas-docker.img -> /var/lib/docker    (ext4 loop image, Docker + containerd)
-#   vmaas-libvirt/base -> /var/lib/libvirt/images/base   (read-only base images)
-#   vmaas-libvirt/disks -> /var/lib/libvirt/images/vmaas (VM overlays, seed ISOs)
-#
-# Every step is idempotent, so the script is safe to run on a live system.
-# Installed as /usr/local/sbin/vmaas-storage and driven by vmaas-storage.service.
 
 set -euo pipefail
 
@@ -33,8 +22,6 @@ mount_data_disk() {
     log "mounting $DATA_DISK at $DATA_MOUNT"
     mkdir -p "$DATA_MOUNT"
     if ! mount -t ntfs3 -o "$DATA_MOUNT_OPTS" "$DATA_DISK" "$DATA_MOUNT"; then
-        # Older kernels name the driver ntfs3 in /proc/filesystems too, but a
-        # util-linux mount may still need the type; let the kernel decide then.
         mount -o "$DATA_MOUNT_OPTS" "$DATA_DISK" "$DATA_MOUNT"
     fi
 }

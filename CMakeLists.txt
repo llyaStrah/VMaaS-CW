@@ -19,9 +19,6 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(RDKAFKA REQUIRED IMPORTED_TARGET rdkafka)
 pkg_check_modules(LIBVIRT REQUIRED IMPORTED_TARGET libvirt)
 
-# Shared infrastructure: persistence, tokens, outbox and both external adapters.
-# It intentionally does not depend on Drogon, so workers stay lightweight and the
-# domain/infrastructure layer can be tested and reused on its own.
 add_library(vmaas_core STATIC
     backend/src/infra/db.cpp
     backend/src/infra/security.cpp
@@ -69,8 +66,6 @@ target_link_libraries(vmaas-metrics PRIVATE vmaas_core)
 add_executable(vmaas-outbox backend/src/worker/outbox_relay.cpp)
 target_link_libraries(vmaas-outbox PRIVATE vmaas_core)
 
-# Applies db/migrations in order and records them in schema_migrations; runs as a
-# one-shot compose service before the API and the workers start.
 add_executable(vmaas-migrate backend/src/maintenance/migrate.cpp)
 target_link_libraries(vmaas-migrate PRIVATE vmaas_core)
 

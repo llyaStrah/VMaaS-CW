@@ -30,7 +30,7 @@ struct OutboxRow {
     int attempts{0};
 };
 
-} // namespace
+}
 
 int main() {
     using namespace vmaas;
@@ -66,7 +66,6 @@ int main() {
     while (running) {
         try {
             auto db = pool.acquire();
-            // SKIP LOCKED lets several relay replicas drain the same table safely.
             auto rows = db.exec(
                 "SELECT id::text,aggregate_id,event_type,payload::text,attempts FROM outbox_events "
                 "WHERE published_at IS NULL ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED");

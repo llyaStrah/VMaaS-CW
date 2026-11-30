@@ -1,24 +1,7 @@
-#!/usr/bin/env bash
-# End-to-end REST scenario against a running docker compose stack.
-#
-# Covers: registration (including a duplicate and a maximum-length display
-# name), personal project, catalog, order creation with
-# Idempotency-Key, idempotent replay, provisioning on the mock provider up to
-# READY, VM and event history, RBAC (403 for a USER on /admin/users) and the
-# account-safety rules of PATCH /admin/users/{id} (409 LAST_ADMIN and
-# 409 SELF_DISABLE_FORBIDDEN).
-#
-# Usage:
-#   docker compose up -d --build
-#   bash tests/integration/order_scenario.sh
-#
-# The LAST_ADMIN check needs the test account to be the only active ADMIN, so
-# run it against a fresh stack (CI does). Other variables:
-#   API_URL=http://localhost:8080/api/v1
+
 set -euo pipefail
 
 API_URL=${API_URL:-http://localhost:8080/api/v1}
-# /health/* and /metrics are served from the root, not under /api/v1.
 BASE_URL=${BASE_URL:-${API_URL%/api/v1}}
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 BODY=$(mktemp)
@@ -56,7 +39,7 @@ with open(sys.argv[1]) as handle:
 PY
 }
 
-http() { # method path [token] [json body] [extra header]...
+http() { 
     local method=$1 path=$2 token=${3:-} data=${4:-}
     if [ $# -ge 4 ]; then shift 4; else shift $#; fi
     local args=(-sS -o "$BODY" -w '%{http_code}' -X "$method" -H 'Accept: application/json')
@@ -96,8 +79,6 @@ case "$PROJECT_NAME" in
     *) pass "personal project keeps the natural name" ;;
 esac
 
-# projects.name is unique, display names are not: a second account with the same
-# display name must still register and get its own, differently named project.
 EMAIL2="integration-$SUFFIX-b@example.local"
 http POST /auth/register "" \
     "{\"email\":\"$EMAIL2\",\"password\":\"$PASSWORD\",\"displayName\":\"$DISPLAY\"}"
@@ -112,8 +93,6 @@ else
     fail "personal project names collide: $SECOND_PROJECT_NAME"
 fi
 
-# display_name is VARCHAR(120) and so is projects.name: the longest accepted
-# display name must be truncated to fit, for both the free and the taken name.
 LONG_DISPLAY=$(printf 'x%.0s' {1..120})
 EMAIL3="integration-$SUFFIX-c@example.local"
 http POST /auth/register "" \

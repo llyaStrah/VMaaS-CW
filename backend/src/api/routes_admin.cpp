@@ -24,8 +24,6 @@ std::string trim(const std::string& value) {
     return value.substr(first, last - first + 1);
 }
 
-// Strings from a request body: `present` separates an absent field from a
-// malformed one, and the value is trimmed and length-checked.
 struct StringField {
     bool present{false};
     bool valid{true};
@@ -45,8 +43,6 @@ StringField string_field(const json& body, const char* key, std::size_t max_leng
     return field;
 }
 
-// A concurrent create can slip between the duplicate check and the insert; the
-// unique index still reports it as a 409 instead of a 500.
 bool is_duplicate_key(const infra::DbError& error) {
     return std::string(error.what()).find("duplicate key") != std::string::npos;
 }
@@ -70,7 +66,6 @@ bool valid_member_role(const std::string& role) {
     return role == "OWNER" || role == "MEMBER" || role == "VIEWER";
 }
 
-// Global roles live in roles/user_roles and are assigned outside projects.
 bool valid_global_role(const std::string& role) {
     return role == "USER" || role == "ADMIN" || role == "OPERATOR";
 }
@@ -83,8 +78,6 @@ bool valid_resource(const std::string& resource) {
     return resource == "VCPU" || resource == "MEMORY_MB" || resource == "DISK_GB" || resource == "INSTANCE";
 }
 
-// Quota limits arrive as {"VCPU": 16, ...}: only the four known resources are
-// accepted and every limit must be a non-negative integer.
 bool read_quota_limits(const json& body, std::map<std::string, long long>& limits,
                        std::string& message) {
     for (const auto& [resource, value] : body.items()) {
@@ -140,8 +133,6 @@ bool project_exists(infra::Connection& db, long long project_id) {
     return !result.empty();
 }
 
-// The admin endpoints compare project names case-insensitively, so the check is
-// explicit instead of relying on the SQL error text.
 bool project_name_taken(infra::Connection& db, const std::string& name, long long exclude_id = 0) {
     auto result = db.exec("SELECT 1 FROM projects WHERE lower(name)=lower($1) AND id<>$2::bigint",
                           {name, std::to_string(exclude_id)});
@@ -182,8 +173,6 @@ bool valid_image_reference(const std::string& value) {
            value.size() > 6 && value.compare(value.size() - 6, 6, ".qcow2") == 0;
 }
 
-// Query helpers for the optional integer fields of a PATCH body. `present`
-// tells an absent field (leave unchanged) from a malformed one (400).
 struct IntField {
     bool present{false};
     bool valid{true};
@@ -253,7 +242,7 @@ json quota_items(infra::Connection& db, long long project_id) {
     return items;
 }
 
-} // namespace
+}
 
 void register_admin_routes(Runtime& runtime) {
     using namespace drogon;
@@ -354,7 +343,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Get});
 
-    // --- Projects ---------------------------------------------------------
 
     app().registerHandler(
         "/api/v1/admin/projects",
@@ -566,7 +554,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Patch});
 
-    // --- Project members --------------------------------------------------
 
     app().registerHandler(
         "/api/v1/admin/projects/{1}/members",
@@ -744,7 +731,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Delete});
 
-    // --- Quotas -----------------------------------------------------------
 
     app().registerHandler(
         "/api/v1/admin/projects/{1}/quotas",
@@ -834,7 +820,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Patch});
 
-    // --- Accounts lookup (used by the member form) -----------------------
 
     app().registerHandler(
         "/api/v1/admin/users",
@@ -879,11 +864,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Get});
 
-    // PATCH touches only the fields the body names. Disabling revokes every
-    // refresh token and is refused for the acting admin. Account administration
-    // is serialized by a transaction-scoped advisory lock: locking just the
-    // target row is not enough, because two admins demoting each other would
-    // both see the other as a remaining active ADMIN and commit, leaving none.
     app().registerHandler(
         "/api/v1/admin/users/{1}",
         guarded_path(runtime, [&runtime](const HttpRequestPtr& request,
@@ -943,7 +923,6 @@ void register_admin_routes(Runtime& runtime) {
 
             auto db = runtime.db();
             infra::Transaction transaction(db);
-            // Same key for every account change, released by COMMIT/ROLLBACK.
             db.exec("SELECT pg_advisory_xact_lock($1::bigint)", {"508145535348"});
             auto target = db.exec("SELECT email,display_name,status FROM users WHERE id=$1::bigint FOR UPDATE",
                                   {std::to_string(*user_id)});
@@ -1022,7 +1001,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Patch});
 
-    // --- Catalog: images --------------------------------------------------
 
     app().registerHandler(
         "/api/v1/admin/catalog/images",
@@ -1209,7 +1187,6 @@ void register_admin_routes(Runtime& runtime) {
         }),
         {Delete});
 
-    // --- Catalog: flavors -------------------------------------------------
 
     app().registerHandler(
         "/api/v1/admin/catalog/flavors",
@@ -1417,4 +1394,4 @@ void register_admin_routes(Runtime& runtime) {
         {Delete});
 }
 
-} // namespace vmaas::api
+}

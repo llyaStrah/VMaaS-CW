@@ -69,7 +69,7 @@ std::string now_rfc3339() {
     return buffer;
 }
 
-} // namespace
+}
 
 PrometheusMetricsProvider::PrometheusMetricsProvider(PrometheusSettings settings)
     : settings_(std::move(settings)) {
@@ -94,7 +94,6 @@ double PrometheusMetricsProvider::query_scalar(const std::string& promql) const 
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, static_cast<long>(settings_.timeout_seconds));
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         if (!settings_.base_url.starts_with("https://")) {
-            // Local stand: Prometheus is reachable over plain HTTP on the compose network.
             curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
         }
         const CURLcode status = curl_easy_perform(curl);
@@ -122,11 +121,8 @@ double PrometheusMetricsProvider::query_scalar(const std::string& promql) const 
     throw std::runtime_error("Prometheus query failed: " + last_error);
 }
 
-std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::string& /*provider_vm_id*/,
+std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::string&,
                                                                    const std::string& monitoring_name) {
-    // Prometheus labels the VM by the libvirt domain name; the worker passes it
-    // (and never an empty value) so the query templates stay independent of the
-    // provider's own naming.
     const std::string observed = now_rfc3339();
     std::vector<ports::MetricSample> samples;
 
@@ -153,7 +149,6 @@ std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::s
 
 bool PrometheusMetricsProvider::healthy() {
     try {
-        // vector(1) keeps the response in the vector shape query_scalar parses.
         query_scalar("vector(1)");
         return true;
     } catch (...) {
@@ -181,9 +176,7 @@ std::vector<ports::MetricSample> SyntheticMetricsProvider::collect(const std::st
 std::unique_ptr<ports::MetricsProvider> make_metrics_provider(const std::string& source,
                                                              const PrometheusSettings& settings) {
     if (source == "synthetic") return std::make_unique<SyntheticMetricsProvider>("configured");
-    // "auto" prefers the real API and reports clearly when it is unavailable; the
-    // metrics worker decides per cycle whether to fall back.
     return std::make_unique<PrometheusMetricsProvider>(settings);
 }
 
-} // namespace vmaas::providers
+}

@@ -18,7 +18,7 @@ void log_error(const std::string& service, const std::string& message, const std
     std::cerr << "{\"level\":\"error\",\"service\":\"" << service << "\",\"message\":\"" << message
               << "\",\"error\":\"" << error << "\"}" << std::endl;
 }
-} // namespace
+}
 
 std::optional<Envelope> parse_envelope(const std::string& raw, std::string& error) {
     try {
@@ -144,8 +144,7 @@ std::optional<Message> Consumer::poll(int timeout_ms) {
 
 void Consumer::commit() {
     if (!consumer_) return;
-    // Synchronous commit after the business result is durable, so redelivery
-    // happens only when processing did not finish.
+
     const auto result = rd_kafka_commit(as_consumer(consumer_), nullptr, 1);
     if (result != RD_KAFKA_RESP_ERR_NO_ERROR)
         log_error("kafka", "offset commit failed", rd_kafka_err2str(result));
@@ -172,4 +171,4 @@ bool publish_to_dlq(Producer& producer, const Message& message, const std::strin
     return producer.send(topics::kDeadLetter, message.key, body.dump());
 }
 
-} // namespace vmaas::kafka
+}

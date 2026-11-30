@@ -57,16 +57,11 @@ std::vector<VmRow> load_vms(infra::Connection& db) {
     return vms;
 }
 
-// Domain state is derived from the provider, so the database never drifts from
-// the hypervisor. A failed inspection keeps the last known good state.
 void reconcile_state(infra::Connection& db, ports::ComputeProvider& compute, const config::WorkerConfig& settings,
                      const VmRow& vm, ports::MetricsProvider& metrics) {
     if (vm.provider_vm_id.empty()) return;
     std::string observed_state = vm.state;
     std::string private_ip;
-    // The mock provider keeps its state in memory, so after a restart it cannot
-    // confirm existing VMs. In mock mode the database stays authoritative and
-    // only the real hypervisor is used to reconcile state.
     if (settings.compute_provider != "mock") {
         try {
             const auto info = compute.inspect(vm.provider_vm_id);
@@ -79,15 +74,11 @@ void reconcile_state(infra::Connection& db, ports::ComputeProvider& compute, con
         }
     }
 
-    // The monitoring backend labels the VM by the provider's own identifier (the
-    // libvirt domain name), not by the user-facing VM name.
     std::string monitoring_name = compute.monitoring_domain(vm.provider_vm_id);
     if (monitoring_name.empty()) monitoring_name = vm.name;
 
     auto samples = metrics.collect(vm.provider_vm_id, monitoring_name);
     if (samples.empty() && settings.metrics_source == "auto") {
-        // Never hide the fallback: one warning per VM per cycle, and every
-        // sample carries source=synthetic so stored data stays attributable.
         log_warn("Prometheus returned no metrics for " + vm.name + " (domain " + monitoring_name +
                  "), falling back to synthetic metrics");
         providers::SyntheticMetricsProvider fallback("prometheus returned no series for the VM");
@@ -129,7 +120,7 @@ void reconcile_state(infra::Connection& db, ports::ComputeProvider& compute, con
     transaction.commit();
 }
 
-} // namespace
+}
 
 int main() {
     using namespace vmaas;

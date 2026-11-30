@@ -16,9 +16,6 @@ struct PrometheusSettings {
     int retries{2};
 };
 
-// Queries the Prometheus HTTP API (/api/v1/query). Query templates may contain
-// the {{vm}} placeholder, replaced with the VM's monitoring name (the libvirt
-// domain name, as exported by libvirt_exporter).
 class PrometheusMetricsProvider final : public ports::MetricsProvider {
 public:
     explicit PrometheusMetricsProvider(PrometheusSettings settings);
@@ -33,9 +30,6 @@ private:
     PrometheusSettings settings_;
 };
 
-// Used when METRICS_SOURCE=synthetic or the compute provider is mock: keeps the
-// demo observable without a libvirt exporter, and is clearly labelled as mock
-// data in the API and the UI.
 class SyntheticMetricsProvider final : public ports::MetricsProvider {
 public:
     explicit SyntheticMetricsProvider(std::string reason);
@@ -52,4 +46,4 @@ private:
 std::unique_ptr<ports::MetricsProvider> make_metrics_provider(const std::string& source,
                                                              const PrometheusSettings& settings);
 
-} // namespace vmaas::providers
+}

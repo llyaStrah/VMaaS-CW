@@ -179,4 +179,4 @@ void Transaction::commit() {
     finished_ = true;
 }
 
-} // namespace vmaas::infra
+}

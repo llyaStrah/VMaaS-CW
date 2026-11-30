@@ -1,11 +1,8 @@
--- Bootstrap applied by vmaas-migrate after the migrations, so this file is the
--- only source of the demo data and of the pgcrypto functions the API needs.
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 INSERT INTO users (id,email,password_hash,display_name) OVERRIDING SYSTEM VALUE VALUES
  (1,'demo@example.local','$2b$12$development-only-placeholder','Demo User') ON CONFLICT (id) DO NOTHING;
--- The placeholder is not a usable bcrypt value; set the documented demo password
--- once, without resetting a password the user has already changed.
 UPDATE users SET password_hash=crypt('Demo1234!',gen_salt('bf'))
  WHERE id=1 AND password_hash LIKE '%placeholder%';
 INSERT INTO roles (id,code,name) OVERRIDING SYSTEM VALUE VALUES

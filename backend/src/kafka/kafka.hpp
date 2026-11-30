@@ -21,7 +21,7 @@ inline constexpr const char* kLifecycleRequested = "vm.lifecycle.requested";
 inline constexpr const char* kStateChanged = "vm.state.changed";
 inline constexpr const char* kMetricsCollected = "vm.metrics.collected";
 inline constexpr const char* kDeadLetter = "vm.events.dlq";
-} // namespace topics
+}
 
 struct Message {
     std::string topic;
@@ -76,9 +76,6 @@ private:
     int attempts_{0};
 };
 
-// Routes a message that cannot be processed to vm.events.dlq with the reason and
-// the attempt count. The payload keeps the original envelope so an operator can
-// replay it manually; secrets are never part of the envelope.
 bool publish_to_dlq(Producer& producer, const Message& message, const std::string& reason, int attempts);
 
-} // namespace vmaas::kafka
+}

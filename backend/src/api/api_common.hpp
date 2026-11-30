@@ -43,8 +43,6 @@ struct Actor {
     bool admin{false};
     bool is_operator{false};
 
-    // Staff roles may read every project (an operator supervises the whole
-    // installation); ordinary users are always limited to their membership.
     bool staff() const { return admin || is_operator; }
 };
 

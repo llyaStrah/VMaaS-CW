@@ -51,7 +51,7 @@ json issue_session(Runtime& runtime, infra::Connection& db, const std::string& u
     return body;
 }
 
-} // namespace
+}
 
 void register_auth_routes(Runtime& runtime) {
     using namespace drogon;
@@ -104,11 +104,6 @@ void register_auth_routes(Runtime& runtime) {
             const std::string user_id = created.str(0, 0);
             db.exec("INSERT INTO user_roles(user_id,role_id) SELECT $1::bigint,id FROM roles WHERE code='USER' "
                     "ON CONFLICT DO NOTHING", {user_id});
-            // projects.name is unique, while display names are not. Keep the natural
-            // name when it is free and add the account id only when another project
-            // already owns that name, so a duplicate display name cannot fail the
-            // registration. Both variants are truncated by characters (left counts
-            // characters, not bytes) to fit the VARCHAR(120) column.
             auto project = db.exec(
                 "INSERT INTO projects(name,status,created_by) "
                 "VALUES(left('Личный проект ' || $1,120),'ACTIVE',$2::bigint) "
@@ -199,7 +194,6 @@ void register_auth_routes(Runtime& runtime) {
             }
             const std::string user_id = session.str(0, 0);
             infra::Transaction transaction(db);
-            // Rotation: the presented token is revoked together with issuing the next pair.
             db.exec("UPDATE refresh_tokens SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL",
                     {security::sha256_hex(refresh)});
             json issued = issue_session(runtime, db, user_id, std::nullopt);
@@ -244,4 +238,4 @@ void register_auth_routes(Runtime& runtime) {
         {Get});
 }
 
-} // namespace vmaas::api
+}

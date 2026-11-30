@@ -19,7 +19,7 @@ json flavor_json(infra::Result& result, int row) {
             {"diskGb", result.i64(row, 4)}};
 }
 
-} // namespace
+}
 
 void register_catalog_routes(Runtime& runtime) {
     using namespace drogon;
@@ -72,7 +72,6 @@ void register_catalog_routes(Runtime& runtime) {
                 return;
             }
             auto db = runtime.db();
-            // Staff see every active project; ordinary users see only their membership.
             auto result = db.exec(
                 "SELECT p.id::text,p.name,COALESCE(pm.role_code,'STAFF') "
                 "FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$1::bigint "
@@ -133,4 +132,4 @@ void register_catalog_routes(Runtime& runtime) {
         {Get});
 }
 
-} // namespace vmaas::api
+}

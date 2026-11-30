@@ -46,12 +46,6 @@ bool looks_like_uuid(const std::string& value) {
     return true;
 }
 
-// The correlation id is stored in UUID columns (`orders`, `audit_log`), so a
-// free-form header used to surface later as a database cast error. It is
-// pinned once per request: the client value when it is a UUID, otherwise a
-// generated one, reused by the handler, the response header and the audit row
-// alike, which keeps a body `correlationId` equal to the `X-Correlation-Id`
-// header it is answered with.
 std::string correlation_id(const drogon::HttpRequestPtr& request) {
     constexpr const char* kAttribute = "vmaas.correlationId";
     const auto& attributes = request->attributes();

@@ -1,9 +1,4 @@
-# syntax=docker/dockerfile:1
 
-# ---------------------------------------------------------------------------
-# Backend: C++20 + Drogon + libvirt + librdkafka + Prometheus HTTP client.
-# Drogon is built from source because Debian bookworm does not package it.
-# ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS backend-build
 
 ARG DROGON_VERSION=master
@@ -39,9 +34,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
     && cmake --build build -j"$(nproc)" \
     && ctest --test-dir build --output-on-failure
 
-# ---------------------------------------------------------------------------
-# Frontend: React + TypeScript SPA, built by Vite.
-# ---------------------------------------------------------------------------
+
 FROM node:20-bookworm-slim AS frontend-build
 
 WORKDIR /src/frontend
@@ -50,9 +43,6 @@ RUN npm ci --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
 
-# ---------------------------------------------------------------------------
-# Runtime: one image, four entrypoints (api, worker, metrics, outbox).
-# ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

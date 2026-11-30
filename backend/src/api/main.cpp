@@ -23,7 +23,7 @@ bool origin_allowed(const std::vector<std::string>& allowed, const std::string& 
     return false;
 }
 
-} // namespace
+}
 
 int main() {
     using namespace vmaas;
@@ -49,8 +49,7 @@ int main() {
     drogon::app().setFileTypes({"html", "js", "css", "svg", "png", "ico", "json", "woff2", "map"});
     drogon::app().setClientMaxBodySize(1024 * 1024);
 
-    // CORS is limited to the configured SPA origins instead of "*". Preflight
-    // requests are answered for every API path.
+
     drogon::app().registerPostHandlingAdvice(
         [&runtime](const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response) {
             const std::string origin = request->getHeader("origin");

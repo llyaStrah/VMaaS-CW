@@ -151,7 +151,7 @@ void list_orders(Runtime& runtime, const drogon::HttpRequestPtr& request,
                                  {"summary", {{"byState", by_state}}}}));
 }
 
-} // namespace
+}
 
 void register_order_routes(Runtime& runtime) {
     using namespace drogon;
@@ -249,7 +249,6 @@ void register_order_routes(Runtime& runtime) {
                 return;
             }
 
-            // Lock the project row so concurrent orders cannot both pass the quota check.
             auto catalog = db.exec(
                 "SELECT f.vcpu,f.memory_mb,f.disk_gb FROM projects p "
                 "JOIN images i ON i.id=$2::bigint AND i.active "
@@ -524,4 +523,4 @@ void register_order_routes(Runtime& runtime) {
         {Post});
 }
 
-} // namespace vmaas::api
+}

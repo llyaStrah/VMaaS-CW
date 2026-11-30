@@ -47,8 +47,6 @@ std::string read_file(const std::filesystem::path& path) {
     return content.str();
 }
 
-// Only `V<number>__<name>.sql` files are migrations; anything else in the
-// directory (READMEs, editor backups) is ignored.
 std::vector<Migration> load_migrations(const std::string& directory) {
     namespace fs = std::filesystem;
     if (!fs::is_directory(directory)) throw std::runtime_error("migrations directory not found: " + directory);
@@ -73,8 +71,6 @@ std::vector<Migration> load_migrations(const std::string& directory) {
         migrations.push_back(std::move(migration));
     }
 
-    // Lexical file names do not order V10 after V9, so the numeric version is
-    // what decides; the name only breaks ties and keeps the error message clear.
     std::sort(migrations.begin(), migrations.end(), [](const Migration& left, const Migration& right) {
         return left.version != right.version ? left.version < right.version : left.name < right.name;
     });
@@ -85,10 +81,6 @@ std::vector<Migration> load_migrations(const std::string& directory) {
     return migrations;
 }
 
-// Connection::exec uses PQexecParams, which accepts a single statement only. A
-// migration file holds many, so the whole script goes through the simple query
-// protocol, which runs it as one implicit transaction; the explicit BEGIN/COMMIT
-// in main() makes the file plus its history row a single atomic unit.
 void exec_script(infra::Connection& db, const std::string& sql) {
     PGresult* result = PQexec(db.raw(), sql.c_str());
     if (!result) throw std::runtime_error(std::string("migration failed: ") + PQerrorMessage(db.raw()));
@@ -106,7 +98,7 @@ struct AppliedMigration {
     std::string checksum;
 };
 
-} // namespace
+}
 
 int main() {
     using namespace vmaas;
@@ -126,8 +118,7 @@ int main() {
     try {
         infra::Pool pool(config::require_database_url(), 1);
         auto db = pool.acquire();
-        // Schema changes may legitimately take longer than the 15 s a request
-        // connection allows, and the advisory lock below must not time out.
+
         db.exec("SET statement_timeout = 0");
         db.exec("SELECT pg_advisory_lock($1::bigint)", {"508145535347"});
 
@@ -140,9 +131,6 @@ int main() {
                 "checksum VARCHAR(64) NOT NULL,"
                 "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");
 
-        // A volume created before this runner existed already carries the schema
-        // but no history. Recording the shipped files as applied adopts it in
-        // place instead of forcing `docker compose down -v` (data loss).
         if (!has_history && has_schema) {
             for (const auto& migration : migrations)
                 db.exec("INSERT INTO schema_migrations(version,name,checksum) VALUES($1::bigint,$2,$3) "
@@ -161,8 +149,6 @@ int main() {
         for (const auto& migration : migrations) {
             const auto known = history.find(migration.version);
             if (known != history.end()) {
-                // An edited migration must not be applied on top of a schema that
-                // already ran a different version of it.
                 if (known->second.checksum != migration.checksum)
                     throw std::runtime_error("migration " + migration.name +
                                              " was already applied with different content");

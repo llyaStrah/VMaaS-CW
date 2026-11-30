@@ -9,7 +9,7 @@ int expect(bool condition, const char* message) {
     std::cerr << message << std::endl;
     return 1;
 }
-} // namespace
+}
 
 int security_tests() {
     using namespace vmaas;

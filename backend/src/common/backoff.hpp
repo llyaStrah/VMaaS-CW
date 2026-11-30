@@ -7,11 +7,6 @@
 
 namespace vmaas::common {
 
-// Exponential backoff with "equal jitter": the deterministic part of the delay
-// grows as base * 2^attempt, and a random half is added on top. Without the
-// random part every client that failed at the same moment retries at the same
-// moment again, which keeps an overloaded dependency overloaded. The shift is
-// capped so that a large attempt counter cannot overflow the delay.
 inline std::chrono::milliseconds backoff_delay(std::chrono::milliseconds base, int attempt) {
     constexpr int kMaxShift = 6;
     const int shift = std::clamp(attempt, 0, kMaxShift);
@@ -21,4 +16,4 @@ inline std::chrono::milliseconds backoff_delay(std::chrono::milliseconds base, i
     return std::chrono::milliseconds(jitter(generator));
 }
 
-} // namespace vmaas::common
+}

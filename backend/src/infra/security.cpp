@@ -23,7 +23,7 @@ std::string hmac_sha256(const std::string& data, const std::string& secret) {
          reinterpret_cast<const unsigned char*>(data.data()), data.size(), digest, &length);
     return std::string(reinterpret_cast<char*>(digest), length);
 }
-} // namespace
+}
 
 std::string base64url_encode(const std::string& raw) {
     std::string out(((raw.size() + 2) / 3) * 4, '\0');
@@ -124,4 +124,4 @@ bool constant_time_equals(const std::string& a, const std::string& b) {
     return CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
 }
 
-} // namespace vmaas::security
+}

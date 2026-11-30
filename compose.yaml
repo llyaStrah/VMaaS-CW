@@ -81,9 +81,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot schema migration. The schema is versioned in schema_migrations, so a
-  # new migration file is applied on the next `docker compose up` without wiping
-  # the volume. A database created before the runner existed is baselined once.
+
   migrate:
     <<: *app
     entrypoint: ["/usr/local/bin/vmaas-migrate"]

@@ -1,4 +1,3 @@
--- VMaaS initial relational model. PostgreSQL 15+
 CREATE TABLE users (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     email           VARCHAR(254) NOT NULL UNIQUE,

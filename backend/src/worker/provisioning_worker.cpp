@@ -61,9 +61,6 @@ bool terminal(const std::string& state) {
            state == "STOPPED" || state == "STOPPING";
 }
 
-// Consumes an event at most once. The marker is written in the same transaction
-// as the business result, so a crash before commit leaves the event replayable
-// and a redelivery after commit becomes a no-op instead of a second VM.
 bool was_consumed(infra::Connection& db, const std::string& event_id) {
     auto result = db.exec("SELECT 1 FROM consumed_events WHERE event_id=$1::uuid", {event_id});
     return !result.empty();
@@ -136,13 +133,6 @@ void finish_failed(infra::Connection& db, const OrderRow& order, const std::stri
     transaction.commit();
 }
 
-// An order stays PENDING until its provisioning command is consumed. If that
-// command was lost (a crash between commit and publication, a purged topic, a
-// worker with the wrong consumer group), the order holds its quota reservation
-// forever. The sweeper cancels such orders in one short transaction and queues
-// the state change through the outbox, so the reservation release and the
-// event become visible together. FOR UPDATE SKIP LOCKED keeps two workers from
-// cancelling the same order.
 int cancel_expired_orders(infra::Connection& db, int ttl_seconds) {
     infra::Transaction transaction(db);
     auto expired = db.exec(
@@ -310,7 +300,7 @@ void lifecycle(infra::Connection& db, ports::ComputeProvider& provider, const ka
     log_info("lifecycle action completed: " + action + " -> " + next, correlation);
 }
 
-} // namespace
+}
 
 int main() {
     using namespace vmaas;
@@ -412,8 +402,6 @@ int main() {
         }
         ++attempts;
         if (attempts >= settings.max_attempts) {
-            // The dedup row was written in a rolled-back transaction, so the
-            // event can be replayed from the dead-letter topic later.
             log_error("retry limit reached, routing to the dead-letter topic", failure, event->correlation_id);
             kafka::publish_to_dlq(*dlq, *message, failure, attempts);
             dlq->flush(std::chrono::seconds(5));
