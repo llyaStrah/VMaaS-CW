@@ -33,7 +33,10 @@ backend/
 db/migrations/                 SQL-миграции V001–V004 (применяет vmaas-migrate)
 docker/                        конфигурация Prometheus и seed БД
 docs/openapi.yaml              OpenAPI-контракт (доступен в API по /openapi.yaml)
+deploy/                        vmaas-storage.sh и systemd-unit для диска данных
+tests/integration/             сквозной REST-сценарий на mock-провайдере
 frontend/                      React + TypeScript SPA
+compose.override.yaml          libvirt-режим: провайдер, сокет libvirtd, libvirt-exporter
 ```
 
 Чек-лист соответствия спецификации и сама спецификация требований лежат в
@@ -49,12 +52,16 @@ frontend/                      React + TypeScript SPA
 Требования: Docker 24+, Docker Compose v2. Ничего кроме Docker локально не нужно.
 
 ```bash
-cd vmaas
+cd <каталог репозитория>
 cp .env.example .env
 # JWT_SECRET обязателен: без него compose не запускается, API проверяет длину
 openssl rand -hex 32   # вставьте результат в .env как JWT_SECRET=...
 docker compose up --build
 ```
+
+Если рядом с `compose.yaml` лежит `compose.override.yaml`, Compose подключает его
+сам и стек стартует в libvirt-режиме; как переключиться на mock, описано в
+разделе «Реальная виртуализация (libvirt)».
 
 | Адрес | Назначение |
 |---|---|
@@ -106,7 +113,14 @@ npm run build    # проверка типов + production-сборка
 | `CORS_ALLOWED_ORIGINS` | список разрешённых origin SPA |
 | `PENDING_ORDER_TTL_SECONDS` | сколько секунд заказ может ждать провижининга, по умолчанию 900; `0` отключает отмену |
 | `PENDING_ORDER_SWEEP_SECONDS` | период проверки просроченных `PENDING`, по умолчанию 30 с |
-| `LIBVIRT_URI`, `LIBVIRT_IMAGE_DIR`, `LIBVIRT_DISK_DIR`, `LIBVIRT_NETWORK` | параметры гипервизора |
+| `LIBVIRT_BASE_IMAGES_PATH` | каталог хоста с базовыми qcow2-образами, по умолчанию `./images` |
+| `LIBVIRT_VM_DISKS_PATH` | каталог хоста для дисков VM и ключа cloud-init, по умолчанию `./libvirt-disks` |
+| `LIBVIRT_SSH_PATH` | каталог хоста с SSH-ключом доступа к `libvirtd`, по умолчанию `./secrets/libvirt-ssh` |
+
+Пути выше задаются на хосте и монтируются в контейнер `worker`. Внутренние
+параметры провайдера (`LIBVIRT_URI`, `LIBVIRT_IMAGE_DIR`, `LIBVIRT_DISK_DIR`,
+`LIBVIRT_NETWORK`, `LIBVIRT_CLOUD_INIT_USER`) в поставке выставляет
+`compose.override.yaml`, поэтому в `.env` их писать не нужно.
 
 ## REST API
 
@@ -209,17 +223,35 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
 
 1. Linux-хост с QEMU/KVM, `libvirtd` и сетью libvirt (`virsh net-list`).
 2. Каталог базовых qcow2-образов; имя файла записывается в `images.provider_image_id`.
-3. `COMPUTE_PROVIDER=libvirt`, `LIBVIRT_URI` (например, `qemu+ssh://user@host/system`),
-   `LIBVIRT_IMAGE_DIR`, `LIBVIRT_DISK_DIR`, `LIBVIRT_NETWORK`.
-4. Worker и гипервизор должны видеть одинаковые абсолютные пути (общее хранилище).
-   База монтируется только для чтения, на VM создаётся отдельный overlay.
+3. В `.env` укажите каталоги хоста: `LIBVIRT_BASE_IMAGES_PATH` (базовые образы),
+   `LIBVIRT_VM_DISKS_PATH` (диски VM, seed и ключ cloud-init), `LIBVIRT_SSH_PATH`
+   (ключ доступа к `libvirtd`). В контейнере они видны как
+   `/var/lib/libvirt/images/base`, `/var/lib/libvirt/images/vmaas` и `/root/.ssh`.
+4. Worker и гипервизор должны видеть одинаковые абсолютные пути (общее хранилище
+   или bind-монтирование). База монтируется только для чтения, на VM создаётся
+   отдельный overlay.
 5. Каждой VM создаётся cloud-init seed (NoCloud ISO с меткой `cidata`): гость
    получает hostname, адрес по DHCP и `authorized_keys` для
    `LIBVIRT_CLOUD_INIT_USER` (по умолчанию `ubuntu`). Ключ берётся из
    `LIBVIRT_SSH_PUBLIC_KEY` / `LIBVIRT_SSH_PUBLIC_KEY_FILE`, а если они не заданы —
    worker один раз создаёт пару ed25519 в `LIBVIRT_DISK_DIR/cloud-init-key[.pub]`.
+   В поставке эти две переменные в контейнер не пробрасываются, поэтому
+   используется сгенерированная пара; чтобы задать свой ключ, добавьте их
+   в `environment` сервиса `worker` в `compose.yaml` или `compose.override.yaml`.
    Приватный ключ остаётся на гипервизоре: `ssh -i <диск>/cloud-init-key ubuntu@<IP>`.
    IP появляется в API после DHCP-аренды (метрики обновляют `privateIp`).
+
+Режим включает `compose.override.yaml`: он ставит `COMPUTE_PROVIDER=libvirt`,
+`LIBVIRT_URI=qemu:///system`, пробрасывает в `worker` и `metrics` сокет
+`/var/run/libvirt` и поднимает экспортёр `libvirt-exporter` (порт 9177, джоба
+`libvirt` в `docker/prometheus/prometheus.yml`). Compose подхватывает файл
+`compose.override.yaml` автоматически, поэтому обычный `docker compose up --build`
+уже запускает libvirt-режим. Чтобы остаться в mock-режиме, передайте только
+базовый файл:
+
+```bash
+docker compose -f compose.yaml up -d --build
+```
 
 На хосте с отдельным диском данных (например, D:) монтирования восстанавливает
 `vmaas-storage.service` — loop-образ Docker и bind-монтирования пулов libvirt

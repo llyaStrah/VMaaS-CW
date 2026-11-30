@@ -26,11 +26,13 @@ json roles_of(infra::Connection& db, const std::string& user_id) {
 }
 
 std::string refresh_token_from(const drogon::HttpRequestPtr& request) {
-    if (const auto token = bearer_token(request)) return *token;
     std::string error;
     const auto body = parse_body(request, error);
-    if (body && body->contains("refreshToken") && (*body)["refreshToken"].is_string())
-        return (*body)["refreshToken"].get<std::string>();
+    if (body && body->contains("refreshToken") && (*body)["refreshToken"].is_string()) {
+        const auto token = (*body)["refreshToken"].get<std::string>();
+        if (!token.empty()) return token;
+    }
+    if (const auto token = bearer_token(request)) return *token;
     return {};
 }
 
