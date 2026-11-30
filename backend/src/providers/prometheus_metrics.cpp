@@ -122,11 +122,11 @@ double PrometheusMetricsProvider::query_scalar(const std::string& promql) const 
     throw std::runtime_error("Prometheus query failed: " + last_error);
 }
 
-std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::string& provider_vm_id,
-                                                                   const std::string& vm_name) {
+std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::string& /*provider_vm_id*/,
+                                                                   const std::string& monitoring_name) {
     // Prometheus labels the VM by the libvirt domain name; the worker passes it
-    // so the query templates stay independent of provider naming details.
-    const std::string domain = vm_name.empty() ? provider_vm_id : vm_name;
+    // (and never an empty value) so the query templates stay independent of the
+    // provider's own naming.
     const std::string observed = now_rfc3339();
     std::vector<ports::MetricSample> samples;
 
@@ -139,9 +139,9 @@ std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::s
     for (std::size_t i = 0; i < std::size(queries); ++i) {
         if (queries[i].second.empty()) continue;
         try {
-            const double value = query_scalar(replace_all(queries[i].second, "{{vm}}", domain));
+            const double value = query_scalar(replace_all(queries[i].second, "{{vm}}", monitoring_name));
             if (std::isnan(value)) continue;
-            samples.push_back({queries[i].first, value, units[i], observed});
+            samples.push_back({queries[i].first, value, units[i], observed, "prometheus"});
         } catch (const std::exception& error) {
             std::cerr << "{\"level\":\"warn\",\"service\":\"metrics\",\"message\":\"prometheus query failed\","
                       << "\"metric\":\"" << queries[i].first << "\",\"error\":\"" << error.what() << "\"}"
@@ -153,7 +153,8 @@ std::vector<ports::MetricSample> PrometheusMetricsProvider::collect(const std::s
 
 bool PrometheusMetricsProvider::healthy() {
     try {
-        query_scalar("1");
+        // vector(1) keeps the response in the vector shape query_scalar parses.
+        query_scalar("vector(1)");
         return true;
     } catch (...) {
         return false;
@@ -163,18 +164,17 @@ bool PrometheusMetricsProvider::healthy() {
 SyntheticMetricsProvider::SyntheticMetricsProvider(std::string reason) : reason_(std::move(reason)) {}
 
 std::vector<ports::MetricSample> SyntheticMetricsProvider::collect(const std::string& provider_vm_id,
-                                                                  const std::string& vm_name) {
+                                                                  const std::string& monitoring_name) {
     std::hash<std::string> hasher;
-    const std::size_t seed = hasher(provider_vm_id.empty() ? vm_name : provider_vm_id);
+    const std::size_t seed = hasher(provider_vm_id.empty() ? monitoring_name : provider_vm_id);
     const double phase = static_cast<double>(seed % 1000) / 1000.0;
     const double wobble = std::sin(std::time(nullptr) / 30.0 + phase * 6.28318);
     const std::string observed = now_rfc3339();
     return {
-        {"vm_cpu_usage_ratio", 0.15 + 0.35 * (wobble + 1.0) / 2.0, "ratio", observed},
+        {"vm_cpu_usage_ratio", 0.15 + 0.35 * (wobble + 1.0) / 2.0, "ratio", observed, "synthetic"},
         {"vm_memory_bytes", 1024.0 * 1024.0 * 1024.0 * (1.0 + 0.25 * (wobble + 1.0) / 2.0), "bytes",
-         observed},
-        {"vm_state", 1.0, "state", observed},
-        {"vm_uptime_seconds", static_cast<double>(seed % 86400), "seconds", observed},
+         observed, "synthetic"},
+        {"vm_state", 1.0, "state", observed, "synthetic"},
     };
 }
 

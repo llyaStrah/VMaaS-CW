@@ -17,13 +17,14 @@ struct PrometheusSettings {
 };
 
 // Queries the Prometheus HTTP API (/api/v1/query). Query templates may contain
-// the {{vm}} placeholder, replaced with the libvirt domain name of the VM.
+// the {{vm}} placeholder, replaced with the VM's monitoring name (the libvirt
+// domain name, as exported by libvirt_exporter).
 class PrometheusMetricsProvider final : public ports::MetricsProvider {
 public:
     explicit PrometheusMetricsProvider(PrometheusSettings settings);
 
     std::vector<ports::MetricSample> collect(const std::string& provider_vm_id,
-                                             const std::string& vm_name) override;
+                                             const std::string& monitoring_name) override;
     bool healthy() override;
     std::string describe() const override { return "prometheus:" + settings_.base_url; }
 
@@ -40,7 +41,7 @@ public:
     explicit SyntheticMetricsProvider(std::string reason);
 
     std::vector<ports::MetricSample> collect(const std::string& provider_vm_id,
-                                             const std::string& vm_name) override;
+                                             const std::string& monitoring_name) override;
     bool healthy() override { return true; }
     std::string describe() const override { return "synthetic:" + reason_; }
 

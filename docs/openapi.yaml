@@ -1238,6 +1238,10 @@ components:
         value: { type: number, format: double }
         unit: { type: string }
         observedAt: { type: string, format: date-time }
+        source:
+          type: string
+          enum: [prometheus, synthetic, unknown]
+          description: Where the value came from; synthetic marks the demo fallback.
 
     AuditEntry:
       type: object

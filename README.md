@@ -30,7 +30,7 @@ backend/
   src/providers/               libvirt/QEMU-KVM, mock, Prometheus HTTP API
   src/worker/                  provisioning, monitoring, outbox relay
   tests/                       unit-тесты (CTest)
-db/migrations/                 SQL-миграции V001–V003 (применяет vmaas-migrate)
+db/migrations/                 SQL-миграции V001–V004 (применяет vmaas-migrate)
 docker/                        конфигурация Prometheus и seed БД
 docs/openapi.yaml              OpenAPI-контракт (доступен в API по /openapi.yaml)
 frontend/                      React + TypeScript SPA
@@ -171,17 +171,23 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
 
 - API отдаёт `/metrics` в формате Prometheus: HTTP-счётчики, заказы по состояниям,
   зарезервированные ресурсы, непубликованные сообщения outbox.
-- Prometheus (`docker compose` сервис) скрапит API каждые 15 с.
+- Prometheus (`docker compose` сервис) скрапит API каждые 15 с и экспортёр
+  libvirt (`libvirt-exporter`, джоба `libvirt` в `docker/prometheus/prometheus.yml`).
 - Worker мониторинга периодически сверяет состояние VM с провайдером, пишет
   `metric_samples` и публикует `vm.metrics.collected`. Метрики забираются из
   Prometheus HTTP API по шаблонам `PROMETHEUS_*_QUERY` (плейсхолдер `{{vm}}` —
   имя домена libvirt).
 
-Разметка в Prometheus: домен создаётся как `vmaas-<orderId>`, поэтому шаблоны
-используют `domain="{{vm}}"`. В демонстрационном mock-режиме (`METRICS_SOURCE=auto`)
-адаптер Prometheus не находит рядов, и worker пишет синтетические значения,
-явно помеченные источником `synthetic`. Для реальных метрик нужен экспортёр
-libvirt (`libvirt_domain_info_*`), подключаемый к тому же Prometheus.
+Разметка в Prometheus: домен создаётся как `vmaas-<orderId>`, поэтому worker
+подставляет в `{{vm}}` именно имя домена (`domain="{{vm}}"`), а не имя VM из UI.
+Экспортёр отдаёт `libvirt_domain_info_cpu_time_seconds_total`,
+`libvirt_domain_info_memory_usage_bytes` и `libvirt_domain_info_vstate` по метке
+`domain`; шаблоны в `.env.example` написаны под них.
+
+Источник сэмпла хранится в `metric_samples.source`: `prometheus` — реальные
+значения, `synthetic` — заглушка (в mock-режиме или когда Prometheus не вернул
+рядов при `METRICS_SOURCE=auto`, тогда на каждый цикл пишется warning),
+`unknown` — строки, записанные до появления колонки.
 
 ## Безопасность
 
@@ -207,6 +213,27 @@ libvirt (`libvirt_domain_info_*`), подключаемый к тому же Pro
    `LIBVIRT_IMAGE_DIR`, `LIBVIRT_DISK_DIR`, `LIBVIRT_NETWORK`.
 4. Worker и гипервизор должны видеть одинаковые абсолютные пути (общее хранилище).
    База монтируется только для чтения, на VM создаётся отдельный overlay.
+5. Каждой VM создаётся cloud-init seed (NoCloud ISO с меткой `cidata`): гость
+   получает hostname, адрес по DHCP и `authorized_keys` для
+   `LIBVIRT_CLOUD_INIT_USER` (по умолчанию `ubuntu`). Ключ берётся из
+   `LIBVIRT_SSH_PUBLIC_KEY` / `LIBVIRT_SSH_PUBLIC_KEY_FILE`, а если они не заданы —
+   worker один раз создаёт пару ed25519 в `LIBVIRT_DISK_DIR/cloud-init-key[.pub]`.
+   Приватный ключ остаётся на гипервизоре: `ssh -i <диск>/cloud-init-key ubuntu@<IP>`.
+   IP появляется в API после DHCP-аренды (метрики обновляют `privateIp`).
+
+На хосте с отдельным диском данных (например, D:) монтирования восстанавливает
+`vmaas-storage.service` — loop-образ Docker и bind-монтирования пулов libvirt
+поднимаются до `docker.service`/`libvirtd.service`, `/etc/fstab` не нужен:
+
+```bash
+sudo install -m 0755 deploy/vmaas-storage.sh /usr/local/sbin/vmaas-storage
+sudo install -m 0644 deploy/systemd/vmaas-storage.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now vmaas-storage
+sudo vmaas-storage status
+```
+
+Пути и UUID диска переопределяются переменными `VMAAS_DATA_DISK`, `VMAAS_DATA_MOUNT`,
+`VMAAS_DOCKER_IMAGE` и т. п. (см. шапку скрипта).
 
 Без Linux-хоста используйте `COMPUTE_PROVIDER=mock`: контракт провайдера
 сохраняется, но реальные VM не создаются — режим отображается в интерфейсе и в

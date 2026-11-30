@@ -11,3 +11,8 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # libvirt_exporter (compose.override.yaml): libvirt_domain_info_* per domain.
+  - job_name: libvirt
+    static_configs:
+      - targets: ["libvirt-exporter:9177"]

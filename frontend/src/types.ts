@@ -96,6 +96,7 @@ export interface MetricSample {
   value: number;
   unit: string;
   observedAt: string;
+  source: 'prometheus' | 'synthetic' | 'unknown';
 }
 
 export interface VirtualMachine {

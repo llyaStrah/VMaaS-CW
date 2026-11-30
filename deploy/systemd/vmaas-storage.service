@@ -1,0 +1,16 @@
+[Unit]
+Description=VMaaS data disk (Docker root, libvirt image pools)
+Documentation=file:///usr/local/sbin/vmaas-storage
+After=local-fs.target
+Before=containerd.service docker.service libvirtd.service
+Wants=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vmaas-storage start
+ExecStop=/usr/local/sbin/vmaas-storage stop
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

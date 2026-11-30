@@ -57,7 +57,7 @@ FROM debian:bookworm-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 librdkafka1 libvirt0 libcurl4 libjsoncpp25 libuuid1 zlib1g libssl3 \
-        qemu-utils openssh-client ca-certificates curl \
+        qemu-utils genisoimage openssh-client ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=backend-build /usr/local/lib/ /usr/local/lib/

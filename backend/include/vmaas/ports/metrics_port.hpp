@@ -10,6 +10,7 @@ struct MetricSample {
     double value{};
     std::string unit;
     std::string observed_at; // RFC3339, empty when the source did not provide one
+    std::string source;      // "prometheus" for real samples, "synthetic" for the fallback
 };
 
 struct ProbedVm {
@@ -26,9 +27,11 @@ class MetricsProvider {
 public:
     virtual ~MetricsProvider() = default;
 
-    // Returns the metrics Prometheus currently holds for this VM.
+    // Returns the metrics the monitoring backend currently holds for this VM.
+    // monitoring_name is the identifier that backend labels the VM by (for
+    // libvirt: the domain name), so query templates stay provider-agnostic.
     virtual std::vector<MetricSample> collect(const std::string& provider_vm_id,
-                                              const std::string& vm_name) = 0;
+                                              const std::string& monitoring_name) = 0;
 
     // Verifies that the monitoring backend answers.
     virtual bool healthy() = 0;

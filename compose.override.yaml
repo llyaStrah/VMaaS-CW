@@ -1,0 +1,43 @@
+# Real hypervisor mode: the workers provision VMs on the host's libvirt daemon
+# instead of using the in-memory mock provider. Applied automatically by
+# `docker compose up`; remove this file to go back to the mock provider.
+#
+# The worker reaches libvirtd through its unix socket, and the base images and
+# VM overlays live on the host under the paths below (a bind mount from the D:
+# drive, see README). Container paths must match what libvirtd sees on the
+# host, because the disk path is written verbatim into the domain XML.
+x-libvirt-environment: &libvirt-environment
+  COMPUTE_PROVIDER: libvirt
+  LIBVIRT_URI: qemu:///system
+  LIBVIRT_IMAGE_DIR: /var/lib/libvirt/images/base
+  LIBVIRT_DISK_DIR: /var/lib/libvirt/images/vmaas
+  LIBVIRT_NETWORK: default
+  # Guest login created by the cloud-init seed (SSH key only, no password).
+  LIBVIRT_CLOUD_INIT_USER: ubuntu
+
+services:
+  # Prometheus exporter for the host's libvirtd: exposes libvirt_domain_info_*
+  # with the libvirt domain name in the `domain` label, which is what the
+  # PROMETHEUS_*_QUERY templates refer to. Prometheus scrapes it as the
+  # `libvirt` job (docker/prometheus/prometheus.yml).
+  libvirt-exporter:
+    # Pinned digest: this is a community image, so `latest` must not move under us.
+    image: bykva/libvirt-exporter@sha256:7dc6280976a3b0ac4003f2cc0d088044c73c09f62ff86cb32cb68d215a473c09
+    restart: unless-stopped
+    volumes:
+      - /var/run/libvirt:/var/run/libvirt
+
+  # The API never talks to libvirtd; it only reports the configured mode in
+  # /system, so it needs the environment but not the hypervisor socket.
+  api:
+    environment: *libvirt-environment
+
+  worker:
+    environment: *libvirt-environment
+    volumes:
+      - /var/run/libvirt:/var/run/libvirt
+
+  metrics:
+    environment: *libvirt-environment
+    volumes:
+      - /var/run/libvirt:/var/run/libvirt

@@ -204,7 +204,7 @@ void register_vm_routes(Runtime& runtime) {
                 return;
             }
             auto result = db.exec(
-                "SELECT m.metric_name,m.value,m.unit,m.observed_at::text FROM metric_samples m "
+                "SELECT m.metric_name,m.value,m.unit,m.observed_at::text,m.source FROM metric_samples m "
                 "JOIN virtual_machines vm ON vm.id=m.vm_id WHERE vm.order_id=$1::uuid "
                 "AND m.observed_at >= COALESCE($2::timestamptz, now()-interval '1 hour') "
                 "AND m.observed_at <= COALESCE($3::timestamptz, now()) "
@@ -217,7 +217,8 @@ void register_vm_routes(Runtime& runtime) {
                 items.push_back({{"metricName", result.str(i, 0)},
                                  {"value", result.number(i, 1)},
                                  {"unit", result.str(i, 2)},
-                                 {"observedAt", result.str(i, 3)}});
+                                 {"observedAt", result.str(i, 3)},
+                                 {"source", result.str(i, 4)}});
             }
             callback(json_response(200, {{"items", items},
                                          {"from", from.empty() ? "now()-1h" : from},

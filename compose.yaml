@@ -23,6 +23,7 @@ x-app: &app
 services:
   postgres:
     image: postgres:15-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: vmaas
       POSTGRES_USER: vmaas
@@ -39,6 +40,7 @@ services:
 
   kafka:
     image: apache/kafka:4.0.0
+    restart: unless-stopped
     ports:
       - "9092:9092"
     environment:
@@ -64,6 +66,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.55.1
+    restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d

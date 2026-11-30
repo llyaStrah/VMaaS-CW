@@ -20,7 +20,6 @@ const metricTitles: Record<string, { label: string; unit: string }> = {
   vm_cpu_usage_ratio: { label: 'Загрузка CPU', unit: 'ratio' },
   vm_memory_bytes: { label: 'Потребление памяти', unit: 'bytes' },
   vm_state: { label: 'Состояние VM', unit: 'state' },
-  vm_uptime_seconds: { label: 'Время работы', unit: 'seconds' },
 };
 
 export function VmDetail() {
@@ -71,6 +70,9 @@ export function VmDetail() {
   const series = useMemo(() => {
     const grouped = new Map<string, number[]>();
     for (const sample of metrics) {
+      // Only the metrics above get a tile; libvirt-exporter has no domain uptime,
+      // so leftover synthetic vm_uptime_seconds samples are not displayed.
+      if (!(sample.metricName in metricTitles)) continue;
       const values = grouped.get(sample.metricName) ?? [];
       values.push(sample.value);
       grouped.set(sample.metricName, values.slice(-60));

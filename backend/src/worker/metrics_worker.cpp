@@ -22,6 +22,9 @@ void handle_signal(int) { running = false; }
 void log_info(const std::string& message) {
     std::cout << "{\"level\":\"info\",\"service\":\"metrics\",\"message\":\"" << message << "\"}" << std::endl;
 }
+void log_warn(const std::string& message) {
+    std::cerr << "{\"level\":\"warn\",\"service\":\"metrics\",\"message\":\"" << message << "\"}" << std::endl;
+}
 void log_error(const std::string& message, const std::string& error) {
     std::cerr << "{\"level\":\"error\",\"service\":\"metrics\",\"message\":\"" << message
               << "\",\"error\":\"" << error << "\"}" << std::endl;
@@ -76,10 +79,19 @@ void reconcile_state(infra::Connection& db, ports::ComputeProvider& compute, con
         }
     }
 
-    auto samples = metrics.collect(vm.provider_vm_id, vm.name);
+    // The monitoring backend labels the VM by the provider's own identifier (the
+    // libvirt domain name), not by the user-facing VM name.
+    std::string monitoring_name = compute.monitoring_domain(vm.provider_vm_id);
+    if (monitoring_name.empty()) monitoring_name = vm.name;
+
+    auto samples = metrics.collect(vm.provider_vm_id, monitoring_name);
     if (samples.empty() && settings.metrics_source == "auto") {
+        // Never hide the fallback: one warning per VM per cycle, and every
+        // sample carries source=synthetic so stored data stays attributable.
+        log_warn("Prometheus returned no metrics for " + vm.name + " (domain " + monitoring_name +
+                 "), falling back to synthetic metrics");
         providers::SyntheticMetricsProvider fallback("prometheus returned no series for the VM");
-        samples = fallback.collect(vm.provider_vm_id, vm.name);
+        samples = fallback.collect(vm.provider_vm_id, monitoring_name);
     }
 
     infra::Transaction transaction(db);
@@ -101,10 +113,11 @@ void reconcile_state(infra::Connection& db, ports::ComputeProvider& compute, con
 
     for (const auto& sample : samples) {
         db.exec(
-            "INSERT INTO metric_samples(vm_id,metric_name,value,unit,observed_at) "
-            "VALUES($1::bigint,$2,$3::double precision,$4,COALESCE($5::timestamptz,now()))",
+            "INSERT INTO metric_samples(vm_id,metric_name,value,unit,observed_at,source) "
+            "VALUES($1::bigint,$2,$3::double precision,$4,COALESCE($5::timestamptz,now()),$6)",
             {std::to_string(vm.id), sample.metric_name, std::to_string(sample.value), sample.unit,
-             sample.observed_at.empty() ? std::nullopt : std::optional<std::string>(sample.observed_at)});
+             sample.observed_at.empty() ? std::nullopt : std::optional<std::string>(sample.observed_at),
+             sample.source.empty() ? std::string("unknown") : sample.source});
     }
     if (!samples.empty()) {
         json values = json::array();

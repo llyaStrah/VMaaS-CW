@@ -111,9 +111,9 @@ struct WorkerConfig {
         config.prometheus_cpu_query = env("PROMETHEUS_CPU_QUERY",
             "sum(rate(libvirt_domain_info_cpu_time_seconds_total{domain=\"{{vm}}\"}[1m]))");
         config.prometheus_memory_query = env("PROMETHEUS_MEMORY_QUERY",
-            "libvirt_domain_info_used_memory_bytes{domain=\"{{vm}}\"}");
+            "libvirt_domain_info_memory_usage_bytes{domain=\"{{vm}}\"}");
         config.prometheus_state_query = env("PROMETHEUS_STATE_QUERY",
-            "libvirt_domain_info_state{domain=\"{{vm}}\"}");
+            "libvirt_domain_info_vstate{domain=\"{{vm}}\"}");
         config.provisioning_timeout_seconds = env_int("PROVISIONING_TIMEOUT_SECONDS", 180);
         config.metrics_interval_seconds = env_int("METRICS_INTERVAL_SECONDS", 30);
         config.max_attempts = env_int("PROVISIONING_MAX_ATTEMPTS", 3);

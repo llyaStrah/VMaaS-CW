@@ -23,6 +23,9 @@ public:
     virtual void stop(const std::string& provider_id) = 0;
     virtual void reboot(const std::string& provider_id) = 0;
     virtual void remove(const std::string& provider_id) = 0;
+    // Identifier the VM carries in hypervisor-level monitoring (the libvirt
+    // domain name). Empty when the provider exposes no such name.
+    virtual std::string monitoring_domain(const std::string& /*provider_id*/) const { return {}; }
 };
 
 class OrderRepository {
