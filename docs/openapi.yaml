@@ -1220,8 +1220,10 @@ components:
     VirtualMachine:
       type: object
       properties:
-        id: { type: integer, format: int64 }
-        orderId: { type: string, format: uuid }
+        id:
+          type: string
+          format: uuid
+          description: UUID заказа, он же идентификатор VM в маршрутах `/vms/{id}`
         name: { type: string }
         state: { type: string, enum: [BUILD, ACTIVE, STOPPED, ERROR, DELETING, DELETED] }
         orderState: { type: string }

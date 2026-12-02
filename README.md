@@ -34,7 +34,7 @@ db/migrations/                 SQL-миграции V001–V004 (применя�
 docker/                        конфигурация Prometheus и seed БД
 docs/openapi.yaml              OpenAPI-контракт (доступен в API по /openapi.yaml)
 deploy/                        vmaas-storage.sh и systemd-unit для диска данных
-tests/integration/             сквозной REST-сценарий на mock-провайдере
+tests/integration/             сквозной REST-сценарий (в CI — на libvirt)
 frontend/                      React + TypeScript SPA
 compose.override.yaml          libvirt-режим: провайдер, сокет libvirtd, libvirt-exporter
 ```
@@ -90,6 +90,11 @@ Seed (`docker/postgres-init/002-seed.sql`) идемпотентен и прим�
 сервисом после миграций: он создаёт расширение `pgcrypto`, демо-пользователя с
 паролем `Demo1234!` и демо-каталог (образ, пять flavors, проект с квотами). API
 эти данные не создаёт, поэтому seed — единственный источник истины.
+
+Топики Kafka создаёт одноразовый сервис `kafka-init` (`docker/kafka-init/create-topics.sh`).
+Он ждёт готовности брокера и выполняет `kafka-topics.sh --create --if-not-exists` для
+всех топиков из `backend/src/kafka/kafka.hpp`, поэтому воркеры стартуют уже с
+существующими топиками и не падают с `Subscribed topic not available`.
 
 ## Локальная разработка SPA
 
@@ -284,8 +289,9 @@ ctest --test-dir build --output-on-failure
 
 `docker build` выполняет те же шаги и запускает `ctest` внутри образа.
 
-Сквозной REST-сценарий проверяется против поднятого стека в mock-режиме:
-регистрация, заказ с `Idempotency-Key` и повтор, провижининг до `READY`, история
+Сквозной REST-сценарий проверяется против поднятого стека; в CI стек поднимается
+в libvirt-режиме и запускается реальная ВМ: регистрация, заказ с `Idempotency-Key`
+и повтор, провижининг до `READY`, история
 событий, отказ `403` для USER на `/admin/users`, `409 LAST_ADMIN` и
 `409 SELF_DISABLE_FORBIDDEN` для администратора:
 
@@ -295,8 +301,11 @@ bash tests/integration/order_scenario.sh
 ```
 
 Скрипт создаёт тестового пользователя и выдаёт ему роль ADMIN через SQL, поэтому
-проверку `LAST_ADMIN` нужно запускать на чистом стенде. Те же шаги и
-typecheck/сборку SPA выполняет GitHub Actions (`.github/workflows/ci.yml`).
+проверку `LAST_ADMIN` нужно запускать на чистом стенде. GitHub Actions
+(`.github/workflows/ci.yml`) выполняет те же шаги дважды: сначала быстрый job в
+mock-режиме (сигнал за несколько минут), затем job на libvirt, который поднимает
+реальную QEMU/KVM-ВМ и дополнительно проверяет запущенный домен через `virsh`.
+Typecheck и сборка SPA идут отдельным job'ом параллельно.
 
 ## Ограничения текущей версии
 
@@ -304,7 +313,8 @@ typecheck/сборку SPA выполняет GitHub Actions (`.github/workflows
   обнаруживается по контрольной сумме и останавливает старт `migrate`.
 - В CTest входят только модульные тесты домена и криптопримитивов; сквозной
   REST-сценарий (`tests/integration/order_scenario.sh`) покрывает заказ на
-  mock-провайдере, RBAC и защиту последнего ADMIN, но Kafka/outbox и UI
+  выбранном провайдере (в CI — libvirt), RBAC и защиту последнего ADMIN, но
+  Kafka/outbox и UI
   по-прежнему без автоматических тестов.
 - В `/metrics` нет лага потребителя Kafka, длительности provisioning и счётчика
   ошибок внешних API.

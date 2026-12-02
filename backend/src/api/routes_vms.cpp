@@ -10,20 +10,19 @@ namespace vmaas::api {
 namespace {
 
 json vm_row(infra::Result& result, int row) {
-    return {{"id", result.i64(row, 0)},
-            {"orderId", result.str(row, 1)},
-            {"name", result.str(row, 2)},
-            {"state", result.str(row, 3)},
-            {"orderState", result.str(row, 4)},
-            {"privateIp", result.str(row, 5)},
-            {"providerVmId", result.str(row, 6)},
-            {"createdAt", result.str(row, 7)},
-            {"projectId", std::stoll(result.str(row, 8))},
-            {"projectName", result.str(row, 9)}};
+    return {{"id", result.str(row, 0)},
+            {"name", result.str(row, 1)},
+            {"state", result.str(row, 2)},
+            {"orderState", result.str(row, 3)},
+            {"privateIp", result.str(row, 4)},
+            {"providerVmId", result.str(row, 5)},
+            {"createdAt", result.str(row, 6)},
+            {"projectId", std::stoll(result.str(row, 7))},
+            {"projectName", result.str(row, 8)}};
 }
 
 const char* kSelectVm =
-    "SELECT vm.id,vm.order_id::text,vm.name,vm.state,o.state,COALESCE(host(vm.private_ip),''),"
+    "SELECT vm.order_id::text,vm.name,vm.state,o.state,COALESCE(host(vm.private_ip),''),"
     "COALESCE(vm.provider_vm_id,''),vm.created_at::text,vm.project_id::text,p.name "
     "FROM virtual_machines vm JOIN orders o ON o.id=vm.order_id JOIN projects p ON p.id=vm.project_id ";
 
@@ -101,6 +100,10 @@ void register_vm_routes(Runtime& runtime) {
                 callback(error_response(401, "UNAUTHORIZED", "Sign in to continue", correlation));
                 return;
             }
+            if (!looks_like_uuid(order_id)) {
+                callback(error_response(404, "NOT_FOUND", "VM not found", correlation));
+                return;
+            }
             auto db = runtime.db();
             auto result = db.exec(
                 std::string(kSelectVm) +
@@ -138,6 +141,10 @@ void register_vm_routes(Runtime& runtime) {
             if (action != "start" && action != "stop" && action != "reboot" && action != "delete") {
                 callback(error_response(400, "VALIDATION_ERROR",
                                         "action must be start, stop, reboot or delete", correlation));
+                return;
+            }
+            if (!looks_like_uuid(order_id)) {
+                callback(error_response(404, "NOT_FOUND", "VM not found", correlation));
                 return;
             }
 
@@ -189,6 +196,10 @@ void register_vm_routes(Runtime& runtime) {
             const auto actor = authenticate(runtime, request);
             if (!actor) {
                 callback(error_response(401, "UNAUTHORIZED", "Sign in to continue", correlation));
+                return;
+            }
+            if (!looks_like_uuid(order_id)) {
+                callback(error_response(404, "NOT_FOUND", "VM not found", correlation));
                 return;
             }
             const std::string from = query_param(request, "from");

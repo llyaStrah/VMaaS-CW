@@ -1,4 +1,4 @@
-
+#!/usr/bin/env bash
 set -euo pipefail
 
 API_URL=${API_URL:-http://localhost:8080/api/v1}
@@ -10,6 +10,10 @@ trap 'rm -f "$BODY"' EXIT
 PY=$(command -v python3 || command -v python || true)
 if [ -z "$PY" ]; then
     echo "python3 is required to parse JSON responses" >&2
+    exit 2
+fi
+if ! command -v curl >/dev/null 2>&1; then
+    echo "curl is required to call the API" >&2
     exit 2
 fi
 
@@ -59,6 +63,10 @@ for _ in $(seq 1 90); do
     sleep 2
 done
 check_eq "readiness" 200 "$code"
+if [ "$code" != 200 ]; then
+    echo "the stack did not become ready; docker compose logs may explain why" >&2
+    exit 1
+fi
 
 SUFFIX="$(date +%s)-$RANDOM"
 EMAIL="integration-$SUFFIX@example.local"
@@ -141,7 +149,7 @@ while [ $SECONDS -lt $deadline ]; do
     [ "$state" = FAILED ] && break
     sleep 3
 done
-check_eq "order reaches READY on the mock provider" READY "$state"
+check_eq "order reaches READY" READY "$state"
 
 http GET "/orders/$ORDER_ID" "$TOKEN"
 check_eq "order details" 200 "$STATUS"

@@ -5,10 +5,12 @@ on:
   pull_request:
 
 jobs:
-  stack-and-integration:
-    name: Build, unit tests and integration scenario
+  mock-integration:
+    name: Fast mock integration scenario
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.yaml
     steps:
       - uses: actions/checkout@v4
 
@@ -16,19 +18,103 @@ jobs:
         run: |
           cp .env.example .env
           sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+          sed -i "s|^COMPUTE_PROVIDER=.*|COMPUTE_PROVIDER=mock|" .env
+          grep -qx 'COMPUTE_PROVIDER=mock' .env
+          echo "COMPUTE_PROVIDER=mock"
 
       - name: Build images
-        run: docker compose build
+        run: docker compose build api
 
       - name: Start stack
-        run: docker compose up -d
+        run: docker compose up -d --no-build
 
-      - name: Integration scenario (mock provider)
+      - name: Integration scenario (mock)
         run: bash tests/integration/order_scenario.sh
 
-      - name: Service logs on failure
+      - name: Stack diagnostics on failure
         if: failure()
-        run: docker compose logs --no-color --tail 200
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail 200
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v
+
+  stack-and-integration:
+    name: Build, unit tests and libvirt integration scenario
+    needs: mock-integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      COMPOSE_FILE: compose.yaml:compose.override.yaml
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check hardware virtualization
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is not available; the stack needs QEMU-KVM, the mock provider is not used"
+            exit 1
+          fi
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+
+      - name: Install libvirt and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients
+          sudo systemctl enable --now libvirtd
+          sudo virsh net-start default || true
+          sudo virsh net-autostart default
+          sudo virsh net-list --all
+          sudo virt-host-validate qemu || true
+
+      - name: Prepare base image and image pools
+        run: |
+          mkdir -p images libvirt-disks
+          curl -fsSL -o images/demo-ubuntu-2204.qcow2 \
+            https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img
+          sudo mkdir -p /var/lib/libvirt/images/base /var/lib/libvirt/images/vmaas
+          sudo mount --bind "$PWD/images" /var/lib/libvirt/images/base
+          sudo mount --bind "$PWD/libvirt-disks" /var/lib/libvirt/images/vmaas
+          qemu-img info images/demo-ubuntu-2204.qcow2
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+          sed -i "s|^LIBVIRT_BASE_IMAGES_PATH=.*|LIBVIRT_BASE_IMAGES_PATH=/var/lib/libvirt/images/base|" .env
+          sed -i "s|^LIBVIRT_VM_DISKS_PATH=.*|LIBVIRT_VM_DISKS_PATH=/var/lib/libvirt/images/vmaas|" .env
+          docker compose config | grep -E 'COMPUTE_PROVIDER|LIBVIRT_(URI|IMAGE_DIR|DISK_DIR|NETWORK)' | sort -u
+          docker compose config | grep -q 'COMPUTE_PROVIDER: libvirt'
+
+      - name: Build images
+        run: docker compose build api
+
+      - name: Free build cache
+        run: docker builder prune -f
+
+      - name: Start stack
+        run: docker compose up -d --no-build
+
+      - name: Integration scenario (libvirt)
+        run: bash tests/integration/order_scenario.sh
+
+      - name: Verify the provisioned domain really runs
+        run: |
+          sudo virsh list --all
+          sudo virsh list --name | grep -q '^vmaas-' \
+            || { echo "::error::no vmaas domain is running after the scenario"; exit 1; }
+          echo "domain list after the scenario: ok"
+
+      - name: Virtualization diagnostics on failure
+        if: failure()
+        run: |
+          sudo virsh list --all || true
+          sudo journalctl -u libvirtd --no-pager | tail -100 || true
+          docker compose logs --no-color --tail 200
 
       - name: Stop stack
         if: always()

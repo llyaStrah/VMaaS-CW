@@ -82,7 +82,7 @@ export function VirtualMachines() {
                 <td className="mono">{vm.providerVmId || '—'}</td>
                 <td>{formatDate(vm.createdAt)}</td>
                 <td>
-                  <Link className="details-link" to={`/vms/${vm.orderId}`}>
+                  <Link className="details-link" to={`/vms/${vm.id}`}>
                     Карточка
                   </Link>
                 </td>

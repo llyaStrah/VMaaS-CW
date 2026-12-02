@@ -100,8 +100,7 @@ export interface MetricSample {
 }
 
 export interface VirtualMachine {
-  id: number;
-  orderId: string;
+  id: string;
   name: string;
   state: string;
   orderState: OrderState;

@@ -64,6 +64,16 @@ services:
       timeout: 5s
       retries: 20
 
+  kafka-init:
+    image: apache/kafka:4.0.0
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/create-topics.sh"]
+    volumes:
+      - ./docker/kafka-init/create-topics.sh:/create-topics.sh:ro
+
   prometheus:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
@@ -122,6 +132,8 @@ services:
         condition: service_completed_successfully
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     volumes:
       - ${LIBVIRT_BASE_IMAGES_PATH:-./images}:/var/lib/libvirt/images/base:ro
       - ${LIBVIRT_VM_DISKS_PATH:-./libvirt-disks}:/var/lib/libvirt/images/vmaas
@@ -137,6 +149,8 @@ services:
         condition: service_completed_successfully
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
   outbox:
     <<: *app
@@ -148,6 +162,8 @@ services:
         condition: service_completed_successfully
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:

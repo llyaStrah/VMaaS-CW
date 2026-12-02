@@ -1,4 +1,4 @@
-
+#!/usr/bin/env bash
 set -euo pipefail
 
 DATA_DISK=${VMAAS_DATA_DISK:-UUID=286EDB366EDAFB8E}
